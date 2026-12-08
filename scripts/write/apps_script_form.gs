@@ -1,0 +1,1332 @@
+// ═══════════════════════════════════════════════════════════════════════
+// TIMELY TOOLBOX WORKSHOP — FORM SUBMISSION SCRIPT (Apps Script 1)
+// Deploy as Web App: Execute as Me, Access: Anyone
+// ═══════════════════════════════════════════════════════════════════════
+
+// Explicit sheet reference — works whether this project is container-bound
+// or standalone, and survives the project ever being recreated/duplicated.
+// The sheet this script works on is NOT stored in the code. Set it once per
+// Apps Script project: Project Settings → Script properties → add
+//   SHEET_ID = <the long code in the Google Sheet's address bar>
+// This keeps the code identical for every garage and safe to keep in GitHub.
+function getSheetId_() {
+  const id = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
+  if (!id) throw new Error('SHEET_ID is not set. Open Project Settings → Script properties and add SHEET_ID.');
+  return id;
+}
+function getSheet() { return SpreadsheetApp.openById(getSheetId_()); }
+
+// ── Config reader ────────────────────────────────────────────────────
+function getConfig() {
+  const ss  = getSheet();
+  let ws    = ss.getSheetByName('Config');
+  if (!ws)  ws = createConfigSheet(ss);
+  const data = ws.getDataRange().getValues();
+  const cfg  = {};
+
+  const VALID_KEYS = [
+    'Workshop Name','Dashboard PIN','Management Emails','Ops Team Emails',
+    'Internal Ops WhatsApp','Daily Report Time','Survey Reminder Days',
+    'Foreman Names','Form Access Token','Finance PIN','Budget Threshold %',
+    'Senior Management WhatsApp','HR PIN','Ops WhatsApp Group Link',
+    'Currency Symbol','Country Dialing Code','Work Day Start','Work Day End',
+    'Working Days','Senior Chargehand Role'
+  ];
+
+  data.forEach(row => {
+    const key = (row[0]||'').toString().trim();
+    const val = (row[1]||'').toString().trim();
+    if (key && val && VALID_KEYS.includes(key)) cfg[key] = val;
+  });
+  return cfg;
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// GARAGE CONFIG — everything garage-specific lives in the sheet:
+//   • Config sheet  → Workshop Name, Currency Symbol, Country Dialing Code,
+//                     Work Day Start/End, Working Days, Senior Chargehand Role
+//   • "Stages" sheet    → the workflow: stages, sections, departments,
+//                         chargehands, sign-offs, WhatsApp wording, colours
+//   • "Job Types" sheet → which stages each type of job goes through
+// If a sheet is missing, built-in defaults (Timely Toolbox Workshop) are used,
+// so nothing breaks before setupGarageConfig() has been run.
+// Identical copy lives in BOTH scripts (they share no code).
+// ═══════════════════════════════════════════════════════════════════════
+const GARAGE_CACHE_KEY_ = 'ttw_garage_cfg_v1';
+const STAGE_HEADERS_ = ['Stage ID','Stage Name','Short Code','Section','Summary Code','Department','Chargehand Role','Sign-off Roles','Colour','Customer Message','Ops Message'];
+const JOBTYPE_HEADERS_ = ['Job Type ID','Job Type Name','Stages','Kind'];
+const DEFAULT_GARAGE_SETTINGS_ = [
+  ['Currency Symbol','$'], ['Country Dialing Code','263'],
+  ['Work Day Start','8'], ['Work Day End','17'],
+  ['Working Days','Mon,Tue,Wed,Thu,Fri,Sat'],
+  ['Senior Chargehand Role','Senior Chargehand']
+];
+const _OPS = (txt) => '[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: ' + txt + ' | Job: {job} | Date: {date}';
+const DEFAULT_STAGES_ = [
+  ['reception','Reception','REC','','','','','Customer Service; Security Officer','#9e9e9e',
+    'Hello {customer}, this is {workshop}. We confirm receipt of your vehicle *{reg}* on {date}. Your vehicle is now in our care, work will commence shortly and we will keep you posted. Thank you for doing business with us.',
+    _OPS('Reception — vehicle received')],
+  ['handover','Workshop Handover','HND','','','','Senior Chargehand','Workshop Foreman; Customer Service; Security Officer; Senior Chargehand','#607d8b','',
+    _OPS('Workshop Handover — vehicle handed to workshop team')],
+  ['sf','Stripping & Fitting','S&F','Stripping & Fitting','SF','Stripping & Fitting','Chargehand – Stripping & Fitting','Workshop Foreman; Quality Controller; Chargehand – Stripping & Fitting','#ff9800','',
+    _OPS('Stripping & Fitting — complete')],
+  ['pb','Panel Beating','PB','Panel Beating','PB','Panel Beating','Chargehand – Panel Beating','Workshop Foreman; Quality Controller; Chargehand – Panel Beating','#f44336',
+    'Hello {customer}, an update on your vehicle *{reg}* at {workshop}: Panel Beating has been completed. Your vehicle is progressing well. We will keep you updated. Thank you for your patience.',
+    _OPS('Panel Beating — complete')],
+  ['paint','Preparation & Painting','PNT','Prep & Painting','PnP','Preparation & Painting','Chargehand – Preparation & Painting','Workshop Foreman; Quality Controller; Chargehand – Preparation & Painting','#9c27b0',
+    'Hello {customer}, an update on your vehicle *{reg}* at {workshop}: Preparation & Painting has been completed. Your vehicle is looking great! We will notify you as it progresses. Thank you.',
+    _OPS('Preparation & Painting — complete')],
+  ['polish','Polishing & Buffing','POL','Polishing & Buffing','PoB','Polishing & Buffing','Chargehand – Polishing & Buffing','Workshop Foreman; Quality Controller; Chargehand – Polishing & Buffing','#2196f3',
+    'Hello {customer}, great news on your vehicle *{reg}* at {workshop}: Polishing & Buffing is done. Your vehicle is nearing completion. Please ensure payment is arranged as per our terms & conditions prior to collection. Thank you.',
+    _OPS('Polishing & Buffing — complete')],
+  ['detailing','Detailing','DET','Detailing','Det','Detailing','Chargehand – Detailing','Workshop Foreman; Quality Controller; Chargehand – Detailing; Customer Service','#00bcd4',
+    'Hello {customer}, your vehicle *{reg}* at {workshop} has completed Detailing and is almost ready for collection. Kindly ensure payment is arranged as per our terms and conditions prior to collection. Thank you for doing business with us.',
+    _OPS('Detailing — complete')],
+  ['mechanics','Mechanics','MEC','Mechanics','Mech','Mechanics','Chargehand – Mechanics','Workshop Foreman; Quality Controller; Chargehand – Mechanics','#795548',
+    'Hello {customer}, your vehicle *{reg}* at {workshop} is now fully serviced and ready for collection. Kindly arrange full settlement of the bill with our Finance Team upon arrival and collect the vehicle from the Customer Service Reception. Thank you for doing business with us.',
+    _OPS('Mechanics — complete')],
+  ['road_test','Road Test','RTT','Mechanics','Mech','Mechanics','Chargehand – Mechanics','Workshop Foreman; Quality Controller; Chargehand – Mechanics','#607d8b','',
+    _OPS('Road Test — completed and passed')],
+  ['wash_repair','Car Wash – Workshop Repairer','CWR','Car Wash – Workshop','CWR','Car Wash','Chargehand – Car Wash','Workshop Foreman; Customer Service; Security Officer; Chargehand – Car Wash','#03a9f4',
+    'Hello {customer}, your vehicle *{reg}* at {workshop} is now fully complete and ready for collection. Please ensure full payment is settled upon arrival. We look forward to seeing you. Thank you for choosing {workshop}!',
+    _OPS('Car Wash (Workshop Repairer) — SERVICE COMPLETE, ready for collection')],
+  ['wash_drivin','Car Wash – Drive-in','CWD','Car Wash – Drive-in','CWD','Car Wash','Chargehand – Car Wash','Workshop Foreman; Customer Service; Security Officer; Chargehand – Car Wash','#29b6f6',
+    'Hello {customer}, your vehicle *{reg}* has been washed and is ready for collection at {workshop}. Thank you for choosing us!',
+    _OPS('Car Wash (Drive-in) — complete, vehicle ready')],
+  ['collection','Collection Bay','COL','','','','','','#4caf50','',
+    _OPS('Collection Bay — vehicle collected by owner')]
+];
+const _FULL_FLOW = 'reception, handover, sf, pb, paint, polish, detailing, wash_repair, collection';
+const DEFAULT_JOBTYPES_ = [
+  ['full_pb','Full Panel Beat & Respray','reception, handover, sf, pb, paint, polish, detailing, wash_repair, collection',''],
+  ['respray','Respray Only (no Panel Beat)','reception, handover, sf, paint, polish, detailing, wash_repair, collection',''],
+  ['accident','Accident Damage (Full)','reception, handover, sf, pb, paint, polish, detailing, mechanics, road_test, wash_repair, collection',''],
+  ['mech','Mechanical Only','reception, handover, mechanics, road_test, wash_repair, collection',''],
+  ['detail','Detailing & Wash','reception, handover, detailing, wash_repair, collection',''],
+  ['drivin','Drive-in Car Wash','reception, wash_drivin, collection',''],
+  ['rework','Rework (Customer Complaint)', _FULL_FLOW,'Rework'],
+  ['custom','Custom','','Custom']
+];
+
+function slug_(s) { return (s||'').toString().toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,''); }
+function splitList_(s) { return (s||'').toString().split(/[;,\n→]/).map(x => x.trim()).filter(Boolean); }
+
+// Reads a table whose header row contains `headers[0]` in column A (within the first rows)
+function readTable_(ws, firstHeader) {
+  if (!ws) return null;
+  const v = ws.getDataRange().getValues();
+  let h = -1;
+  for (let i = 0; i < Math.min(v.length, 6); i++) {
+    if ((v[i][0]||'').toString().trim().toLowerCase() === firstHeader.toLowerCase()) { h = i; break; }
+  }
+  if (h < 0) return null;
+  const idx = {};
+  v[h].forEach((x, j) => { const k = (x||'').toString().trim().toLowerCase(); if (k) idx[k] = j; });
+  const rows = [];
+  for (let i = h + 1; i < v.length; i++) {
+    const o = {};
+    Object.keys(idx).forEach(k => { o[k] = (v[i][idx[k]] == null ? '' : v[i][idx[k]]).toString().trim(); });
+    if (Object.values(o).some(x => x)) rows.push(o);
+  }
+  return rows;
+}
+
+function parseWorkDays_(s) {
+  const names = ['sun','mon','tue','wed','thu','fri','sat'];
+  const txt = (s||'').toString().toLowerCase().replace(/\s/g,'');
+  const days = {};
+  const rng = txt.match(/^([a-z]{3})[a-z]*-([a-z]{3})[a-z]*$/);
+  if (rng) {
+    let a = names.indexOf(rng[1]), b = names.indexOf(rng[2]);
+    if (a >= 0 && b >= 0) { for (let d = a; ; d = (d+1)%7) { days[d] = true; if (d === b) break; } }
+  } else {
+    txt.split(/[,;]/).forEach(t => { const i = names.indexOf(t.slice(0,3)); if (i >= 0) days[i] = true; });
+  }
+  const out = Object.keys(days).map(Number).sort();
+  return out.length ? out : [1,2,3,4,5,6];
+}
+
+function buildGarageConfig_(cfg, stageRows, jtRows, source) {
+  const num = (v, d) => { const n = parseFloat(v); return isNaN(n) ? d : n; };
+  const settings = {
+    name: cfg['Workshop Name'] || 'Timely Toolbox Workshop',
+    currency: cfg['Currency Symbol'] || '$',
+    dialCode: (cfg['Country Dialing Code'] || '263').replace(/[^0-9]/g,''),
+    workStart: num(cfg['Work Day Start'], 8),
+    workEnd: num(cfg['Work Day End'], 17),
+    workDays: parseWorkDays_(cfg['Working Days'] || 'Mon,Tue,Wed,Thu,Fri,Sat'),
+    seniorRole: cfg['Senior Chargehand Role'] || 'Senior Chargehand'
+  };
+  const seen = {};
+  const stages = [];
+  stageRows.forEach(r => {
+    const id = (r['stage id']||'').trim();
+    if (!id || seen[id]) return;
+    seen[id] = true;
+    const ch = r['chargehand role']||'';
+    let dept = r['department']||'';
+    if (!dept && ch && ch !== settings.seniorRole) dept = ch.split(/[–-]/).slice(1).join('-').trim();
+    stages.push({
+      id, label: r['stage name'] || id, short: r['short code'] || id.slice(0,3).toUpperCase(),
+      section: r['section']||'', code: r['summary code']||'',
+      department: dept, chargehand: ch,
+      signoffs: splitList_(r['sign-off roles']), color: r['colour'] || r['color'] || '',
+      customerMsg: r['customer message']||'', opsMsg: r['ops message']||''
+    });
+  });
+  const jobTypes = [];
+  const jseen = {};
+  jtRows.forEach(r => {
+    const id = (r['job type id']||'').trim();
+    if (!id || jseen[id]) return; jseen[id] = true;
+    const kind = (r['kind']||'').toLowerCase();
+    jobTypes.push({ id, name: r['job type name'] || id,
+      stages: splitList_(r['stages']).filter(s => seen[s]),
+      rework: kind === 'rework', custom: kind === 'custom' });
+  });
+  // derived: sections (daily totals) and departments (teams / rework blame)
+  const sections = [], sIdx = {};
+  stages.forEach(s => {
+    if (!s.section) return;
+    const key = slug_(s.section);
+    if (!(key in sIdx)) { sIdx[key] = sections.length; sections.push({ key, label: s.section, code: s.code || '', stages: [] }); }
+    const sec = sections[sIdx[key]]; sec.stages.push(s.id); if (!sec.code && s.code) sec.code = s.code;
+  });
+  const departments = [], dIdx = {};
+  stages.forEach(s => {
+    if (!s.department) return;
+    if (!(s.department in dIdx)) { dIdx[s.department] = departments.length; departments.push({ name: s.department, stages: [] }); }
+    departments[dIdx[s.department]].stages.push(s.id);
+  });
+  return { settings, stages, jobTypes, sections, departments, source };
+}
+
+function getGarageConfig_(fresh) {
+  const cache = CacheService.getScriptCache();
+  if (!fresh) {
+    const hit = cache.get(GARAGE_CACHE_KEY_);
+    if (hit) { try { return JSON.parse(hit); } catch(e) {} }
+  }
+  const ss = getSheet();
+  const cfg = getConfig();
+  const toObjs = (arr, hdrs) => arr.map(a => { const o = {}; hdrs.forEach((h, i) => o[h.toLowerCase()] = (a[i]||'').toString()); return o; });
+  let stageRows = readTable_(ss.getSheetByName('Stages'), 'Stage ID');
+  let jtRows    = readTable_(ss.getSheetByName('Job Types'), 'Job Type ID');
+  let source = 'sheet';
+  if (!stageRows || !stageRows.some(r => r['stage id'])) { stageRows = toObjs(DEFAULT_STAGES_, STAGE_HEADERS_); source = 'defaults'; }
+  if (!jtRows || !jtRows.some(r => r['job type id'])) { jtRows = toObjs(DEFAULT_JOBTYPES_, JOBTYPE_HEADERS_); }
+  const out = buildGarageConfig_(cfg, stageRows, jtRows, source);
+  try { cache.put(GARAGE_CACHE_KEY_, JSON.stringify(out), 300); } catch(e) {}
+  return out;
+}
+
+// Run ONCE (and again after big changes) from the Apps Script editor:
+// creates the Stages and Job Types sheets pre-filled with the current
+// workflow, and adds the new settings to the bottom of the Config sheet.
+// Never overwrites anything that already exists.
+function setupGarageConfig() {
+  const ss = getSheet();
+  const mk = (name, headers, rows, widths) => {
+    if (ss.getSheetByName(name)) return;
+    const ws = ss.insertSheet(name);
+    ws.getRange(1, 1, 1, headers.length).setValues([headers])
+      .setFontWeight('bold').setBackground('#1A3C5E').setFontColor('#ffffff');
+    ws.getRange(2, 1, rows.length, headers.length).setValues(rows);
+    ws.setFrozenRows(1);
+    widths.forEach((w, i) => ws.setColumnWidth(i + 1, w));
+    ws.getRange(2, 1, rows.length, headers.length).setWrap(true).setVerticalAlignment('top');
+  };
+  mk('Stages', STAGE_HEADERS_, DEFAULT_STAGES_, [110,190,70,170,90,170,230,330,80,330,330]);
+  mk('Job Types', JOBTYPE_HEADERS_, DEFAULT_JOBTYPES_, [110,230,520,90]);
+
+  let cw = ss.getSheetByName('Config');
+  if (!cw) { getConfig(); cw = ss.getSheetByName('Config'); }
+  const have = {};
+  cw.getDataRange().getValues().forEach(r => { have[(r[0]||'').toString().trim()] = true; });
+  const missing = DEFAULT_GARAGE_SETTINGS_.filter(r => !have[r[0]]);
+  if (missing.length) {
+    const start = cw.getLastRow() + 3;
+    cw.getRange(start, 1).setValue('GARAGE SETTINGS').setFontWeight('bold');
+    cw.getRange(start + 1, 1, 1, 2).setValues([['Setting','Value']]).setFontWeight('bold');
+    cw.getRange(start + 2, 1, missing.length, 2).setValues(missing);
+    cw.getRange(start + 2 + missing.length, 1).setValue('Working Days: e.g. Mon,Tue,Wed,Thu,Fri,Sat or Mon-Fri. Work Day Start/End are hours (24h).').setFontStyle('italic');
+  }
+  CacheService.getScriptCache().remove(GARAGE_CACHE_KEY_);
+  Logger.log('Garage config sheets ready. Edit the Stages / Job Types sheets and Config settings to suit your garage.');
+}
+
+function createConfigSheet(ss) {
+  const ws = ss.insertSheet('Config');
+  ws.getRange('A1:B1').setValues([['Setting','Value']]);
+  ws.getRange('A1:B1').setFontWeight('bold').setBackground('#1A3C5E').setFontColor('#ffffff');
+  const defaults = [
+    ['Workshop Name',       'Timely Toolbox Workshop'],
+    ['Dashboard PIN',       '1234'],
+    ['Management Emails',   'manager@workshop.co.zw'],
+    ['Ops Team Emails',     'ops@workshop.co.zw'],
+    ['Internal Ops WhatsApp','0771234567'],
+    ['Daily Report Time',   '7'],
+    ['Survey Reminder Days','7'],
+    ['Foreman Names',       'Workshop Foreman'],
+    ['Finance PIN',         '5678'],
+    ['Budget Threshold %',  '10'],
+    ['Senior Management WhatsApp', '0771234567'],
+    ['HR PIN',              '9012'],
+    ['Ops WhatsApp Group Link', ''],
+  ].concat(DEFAULT_GARAGE_SETTINGS_);
+  ws.getRange(2, 1, defaults.length, 2).setValues(defaults);
+  ws.setColumnWidth(1, 200);
+  ws.setColumnWidth(2, 300);
+  ws.setFrozenRows(1);
+  return ws;
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// FINANCE — Personnel roster + permission matrix
+// Mirrors the identical functions in Apps Script 2. These two scripts are
+// separate deployments with no shared code, so this is kept in sync
+// manually — same convention already used for getConfig() above.
+// ═══════════════════════════════════════════════════════════════════════
+function getFinancePersonnel(ss) {
+  if (!ss) ss = getSheet();
+  const ws = ss.getSheetByName('Config');
+  if (!ws) return [];
+  const data = ws.getDataRange().getValues();
+
+  let start = -1;
+  for (let i = 0; i < data.length; i++) {
+    if ((data[i][0]||'').toString().trim() === 'FINANCE PERSONNEL') { start = i; break; }
+  }
+  if (start < 0) return [];
+
+  const personnel = [];
+  for (let i = start + 3; i < data.length; i++) {
+    const name   = (data[i][0]||'').toString().trim();
+    const pin    = (data[i][1]||'').toString().trim();
+    const role   = (data[i][2]||'').toString().trim();
+    const active = (data[i][3]||'').toString().trim().toLowerCase();
+    if (!name && !pin && !role) break;
+    if (name && pin && role && active !== 'no') {
+      personnel.push({ name, pin, role });
+    }
+  }
+  return personnel;
+}
+
+function getFinancePermissionMatrix(ss) {
+  if (!ss) ss = getSheet();
+  const ws = ss.getSheetByName('Config');
+  if (!ws) return { roles: [], matrix: {} };
+  const data = ws.getDataRange().getValues();
+
+  let start = -1;
+  for (let i = 0; i < data.length; i++) {
+    if ((data[i][0]||'').toString().trim() === 'FINANCE PERMISSION MATRIX') { start = i; break; }
+  }
+  if (start < 0) return { roles: [], matrix: {} };
+
+  const headerRow = data[start + 2] || [];
+  const roles = headerRow.slice(1).map(r => (r||'').toString().trim()).filter(Boolean);
+
+  const matrix = {};
+  for (let i = start + 3; i < data.length; i++) {
+    const action = (data[i][0]||'').toString().trim();
+    if (!action) break;
+    matrix[action] = {};
+    roles.forEach((role, idx) => {
+      const cell = (data[i][idx + 1]||'').toString().trim().toLowerCase();
+      matrix[action][role] = (cell === 'yes');
+    });
+  }
+  return { roles, matrix };
+}
+
+function financeCan(permData, action, role) {
+  if (!permData || !permData.matrix || !permData.matrix[action]) return false;
+  return permData.matrix[action][role] === true;
+}
+
+function verifyFinancePerson(ss, name, pin) {
+  const personnel = getFinancePersonnel(ss);
+  const person = personnel.find(p => p.name === name && p.pin === pin);
+  return person ? { name: person.name, role: person.role } : null;
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// FINANCE — Job Costing (estimate summary) & Cost Entries (append-only log)
+// ═══════════════════════════════════════════════════════════════════════
+function getOrCreateJobCostingSheet(ss) {
+  let ws = ss.getSheetByName('Job Costing');
+  if (!ws) {
+    ws = ss.insertSheet('Job Costing');
+    const hdrs = ['Reg #','Estimate Vehicle Cost','Set By','Set At','Blocked','Approved Ceiling','Approved By','Approved At'];
+    ws.appendRow(hdrs);
+    formatHeaderRow(ws, 1, hdrs.length);
+  }
+  return ws;
+}
+
+function getOrCreateCostEntriesSheet(ss) {
+  let ws = ss.getSheetByName('Cost Entries');
+  if (!ws) {
+    ws = ss.insertSheet('Cost Entries');
+    const hdrs = ['Reg #','Category','Description','Amount','Entered By','Role','Date','Time'];
+    ws.appendRow(hdrs);
+    formatHeaderRow(ws, 1, hdrs.length);
+  }
+  return ws;
+}
+
+function getOrCreateRevenueSheet(ss) {
+  let ws = ss.getSheetByName('Revenue');
+  if (!ws) {
+    ws = ss.insertSheet('Revenue');
+    const hdrs = ['Reg #','Invoice Amount','Invoice Ref','Set By','Set At','Previous Amount'];
+    ws.appendRow(hdrs);
+    formatHeaderRow(ws, 1, hdrs.length);
+  }
+  return ws;
+}
+
+function getOrCreatePaymentsSheet(ss) {
+  let ws = ss.getSheetByName('Payments');
+  if (!ws) {
+    ws = ss.insertSheet('Payments');
+    const hdrs = ['Reg #','Amount','Method','Reference','Received By','Role','Date','Time'];
+    ws.appendRow(hdrs);
+    formatHeaderRow(ws, 1, hdrs.length);
+  }
+  return ws;
+}
+
+function jsonOut(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// Finds a Job Costing row by reg. Returns {rowIdx, estimate, blocked, approvedCeiling} or null.
+function getJobCostingRow(ss, reg) {
+  const ws = getOrCreateJobCostingSheet(ss);
+  const data = ws.getDataRange().getValues();
+  const cleanReg = reg.replace(/\s+/g,'');
+  for (let i = 1; i < data.length; i++) {
+    if ((data[i][0]||'').toString().toUpperCase().replace(/\s+/g,'') === cleanReg) {
+      return {
+        ws, rowIdx: i+1,
+        estimate: parseFloat(data[i][1]) || 0,
+        blocked: (data[i][4]||'').toString().trim().toLowerCase() === 'yes',
+        approvedCeiling: parseFloat(data[i][5]) || 0
+      };
+    }
+  }
+  return null;
+}
+
+function sumCostEntries(ss, reg) {
+  const ws = ss.getSheetByName('Cost Entries');
+  if (!ws) return 0;
+  const cleanReg = reg.replace(/\s+/g,'');
+  let total = 0;
+  ws.getDataRange().getValues().slice(1).forEach(r => {
+    if ((r[0]||'').toString().toUpperCase().replace(/\s+/g,'') === cleanReg) total += (parseFloat(r[3]) || 0);
+  });
+  return Math.round(total * 100) / 100;
+}
+
+// Recomputes actual cost vs the current reference point (approved ceiling if
+// one exists, otherwise the estimate) and updates the Blocked flag if the
+// job newly crosses the threshold. Returns whether this call caused a NEW
+// flag event (i.e. transitioned from not-blocked to blocked) so the caller
+// can decide whether to surface a fresh alert.
+function evaluateBudget(ss, reg) {
+  const row = getJobCostingRow(ss, reg);
+  if (!row) return { flagged:false, actual: sumCostEntries(ss, reg), estimate:0, reference:0 };
+
+  const actual = sumCostEntries(ss, reg);
+  const reference = row.approvedCeiling > 0 ? row.approvedCeiling : row.estimate;
+  const cfg = getConfig();
+  const thresholdPct = parseFloat(cfg['Budget Threshold %']) || 10;
+
+  const wasBlocked = row.blocked;
+  const overThreshold = reference > 0 && actual > reference * (1 + thresholdPct / 100);
+  const nowBlocked = overThreshold; // no reference (no estimate yet) never blocks
+
+  if (nowBlocked !== wasBlocked) {
+    row.ws.getRange(row.rowIdx, 5).setValue(nowBlocked ? 'Yes' : 'No');
+  }
+
+  return {
+    flagged: nowBlocked && !wasBlocked, // true only on the transition into blocked
+    actual, estimate: row.estimate, reference, thresholdPct
+  };
+}
+
+function handleSetEstimate(ss, params) {
+  const reg      = (params.reg||'').toString().trim().toUpperCase();
+  const estimate = parseFloat(params.estimate);
+  const name = params.name||'', pin = params.pin||'';
+  if (!reg || isNaN(estimate)) return jsonOut({ ok:false, error:'Missing reg or estimate' });
+
+  const person = verifyFinancePerson(ss, name, pin);
+  if (!person) return jsonOut({ ok:false, error:'Invalid finance PIN' });
+  const perm = getFinancePermissionMatrix(ss);
+  if (!financeCan(perm, 'Set Estimate Vehicle Cost', person.role)) {
+    return jsonOut({ ok:false, error:'Not authorized to set estimates' });
+  }
+
+  const ws = getOrCreateJobCostingSheet(ss);
+  const data = ws.getDataRange().getValues();
+  let rowIdx = -1;
+  const cleanReg = reg.replace(/\s+/g,'');
+  for (let i = 1; i < data.length; i++) {
+    if ((data[i][0]||'').toString().toUpperCase().replace(/\s+/g,'') === cleanReg) { rowIdx = i+1; break; }
+  }
+  const now = new Date();
+  if (rowIdx > 0) {
+    ws.getRange(rowIdx, 1, 1, 4).setValues([[reg, estimate, person.name, Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm')]]);
+  } else {
+    ws.appendRow([reg, estimate, person.name, Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm'), 'No', '', '', '']);
+  }
+
+  const evalResult = evaluateBudget(ss, reg);
+  return jsonOut({ ok:true, reg, estimate, setBy: person.name, budgetFlagged: evalResult.flagged, actual: evalResult.actual, reference: evalResult.reference, thresholdPct: evalResult.thresholdPct });
+}
+
+function handleLogCostEntry(ss, params) {
+  const reg         = (params.reg||'').toString().trim().toUpperCase();
+  const category    = (params.category||'').toString().trim();
+  const description = (params.description||'').toString().trim();
+  const amount      = parseFloat(params.amount);
+  const name = params.name||'', pin = params.pin||'';
+  if (!reg || !category || isNaN(amount)) return jsonOut({ ok:false, error:'Missing reg, category, or amount' });
+
+  const person = verifyFinancePerson(ss, name, pin);
+  if (!person) return jsonOut({ ok:false, error:'Invalid finance PIN' });
+  const perm = getFinancePermissionMatrix(ss);
+  if (!financeCan(perm, 'Log Cost Entry', person.role)) {
+    return jsonOut({ ok:false, error:'Not authorized to log cost entries' });
+  }
+
+  const existing = getJobCostingRow(ss, reg);
+  if (existing && existing.blocked) {
+    return jsonOut({ ok:false, error:'This job is pending Director approval — cost entries are blocked until approved.' });
+  }
+
+  const ws = getOrCreateCostEntriesSheet(ss);
+  const now = new Date();
+  ws.appendRow([
+    reg, category, description, amount, person.name, person.role,
+    Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd'),
+    Utilities.formatDate(now, Session.getScriptTimeZone(), 'HH:mm')
+  ]);
+
+  const evalResult = evaluateBudget(ss, reg);
+  return jsonOut({ ok:true, reg, amount, budgetFlagged: evalResult.flagged, actual: evalResult.actual, estimate: evalResult.estimate, reference: evalResult.reference, thresholdPct: evalResult.thresholdPct });
+}
+
+function handleApproveBudget(ss, params) {
+  const reg = (params.reg||'').toString().trim().toUpperCase();
+  const name = params.name||'', pin = params.pin||'';
+  if (!reg) return jsonOut({ ok:false, error:'Missing reg' });
+
+  const person = verifyFinancePerson(ss, name, pin);
+  if (!person) return jsonOut({ ok:false, error:'Invalid finance PIN' });
+  const perm = getFinancePermissionMatrix(ss);
+  if (!financeCan(perm, 'Approve Budget Overrun', person.role)) {
+    return jsonOut({ ok:false, error:'Not authorized to approve budget overruns' });
+  }
+
+  const row = getJobCostingRow(ss, reg);
+  if (!row || !row.blocked) {
+    return jsonOut({ ok:false, error:'Nothing pending approval for this vehicle' });
+  }
+
+  const actual = sumCostEntries(ss, reg);
+  const now = new Date();
+  row.ws.getRange(row.rowIdx, 5, 1, 4).setValues([[
+    'No', actual, person.name, Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm')
+  ]]);
+
+  return jsonOut({ ok:true, reg, approvedCeiling: actual, approvedBy: person.name });
+}
+
+// ── Billing & Revenue ───────────────────────────────────────────────────
+// One invoice total per vehicle (re-setting it keeps the previous amount for
+// audit) plus an itemised payments log. Both gated by the Config permission
+// matrix action "Record Invoice / Payment" (default-deny).
+function sumPayments_(ss, reg) {
+  const ws = ss.getSheetByName('Payments');
+  if (!ws) return 0;
+  const cleanReg = reg.replace(/\s+/g,'');
+  let total = 0;
+  ws.getDataRange().getValues().slice(1).forEach(r => {
+    if ((r[0]||'').toString().toUpperCase().replace(/\s+/g,'') === cleanReg) total += (parseFloat(r[1]) || 0);
+  });
+  return Math.round(total * 100) / 100;
+}
+
+function getInvoiceRow_(ss, reg) {
+  const ws = getOrCreateRevenueSheet(ss);
+  const data = ws.getDataRange().getValues();
+  const cleanReg = reg.replace(/\s+/g,'');
+  for (let i = 1; i < data.length; i++) {
+    if ((data[i][0]||'').toString().toUpperCase().replace(/\s+/g,'') === cleanReg) {
+      return { ws, rowIdx: i+1, amount: parseFloat(data[i][1]) || 0 };
+    }
+  }
+  return null;
+}
+
+function handleSetInvoice(ss, params) {
+  const reg    = (params.reg||'').toString().trim().toUpperCase();
+  const amount = parseFloat(params.amount);
+  const ref    = (params.ref||'').toString().trim();
+  const name = params.name||'', pin = params.pin||'';
+  if (!reg || isNaN(amount) || amount < 0) return jsonOut({ ok:false, error:'Enter a reg number and a valid invoice amount' });
+
+  const person = verifyFinancePerson(ss, name, pin);
+  if (!person) return jsonOut({ ok:false, error:'Invalid finance PIN' });
+  const perm = getFinancePermissionMatrix(ss);
+  if (!financeCan(perm, 'Record Invoice / Payment', person.role)) {
+    return jsonOut({ ok:false, error:'Not authorized to record invoices' });
+  }
+
+  const now = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm');
+  const existing = getInvoiceRow_(ss, reg);
+  let previous = '';
+  if (existing) {
+    previous = existing.amount;
+    existing.ws.getRange(existing.rowIdx, 1, 1, 6).setValues([[reg, amount, ref, person.name, now, previous]]);
+  } else {
+    getOrCreateRevenueSheet(ss).appendRow([reg, amount, ref, person.name, now, '']);
+  }
+  const paid = sumPayments_(ss, reg);
+  return jsonOut({ ok:true, reg, amount, previous, paid, balance: Math.round((amount - paid) * 100) / 100 });
+}
+
+function handleLogPayment(ss, params) {
+  const reg       = (params.reg||'').toString().trim().toUpperCase();
+  const amount    = parseFloat(params.amount);
+  const method    = (params.method||'').toString().trim() || 'Other';
+  const reference = (params.reference||'').toString().trim();
+  const name = params.name||'', pin = params.pin||'';
+  if (!reg || isNaN(amount) || amount <= 0) return jsonOut({ ok:false, error:'Enter a reg number and a payment amount above zero' });
+
+  const person = verifyFinancePerson(ss, name, pin);
+  if (!person) return jsonOut({ ok:false, error:'Invalid finance PIN' });
+  const perm = getFinancePermissionMatrix(ss);
+  if (!financeCan(perm, 'Record Invoice / Payment', person.role)) {
+    return jsonOut({ ok:false, error:'Not authorized to record payments' });
+  }
+
+  const tz = Session.getScriptTimeZone(), now = new Date();
+  getOrCreatePaymentsSheet(ss).appendRow([
+    reg, amount, method, reference, person.name, person.role,
+    Utilities.formatDate(now, tz, 'yyyy-MM-dd'), Utilities.formatDate(now, tz, 'HH:mm')
+  ]);
+  const inv = getInvoiceRow_(ss, reg);
+  const invoiced = inv ? inv.amount : 0;
+  const paid = sumPayments_(ss, reg);
+  return jsonOut({ ok:true, reg, amount, paid, invoiced, balance: Math.round((invoiced - paid) * 100) / 100, hasInvoice: !!inv });
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// MAIN GET HANDLER — finance write actions only. Daily form submissions
+// still go through doPost below, untouched.
+// ═══════════════════════════════════════════════════════════════════════
+function doGet(e) {
+  try {
+    const params = e.parameter || {};
+    const action = params.action || '';
+    const ss = getSheet();
+
+    if (action === 'set_estimate')   return handleSetEstimate(ss, params);
+    if (action === 'log_cost_entry') return handleLogCostEntry(ss, params);
+    if (action === 'approve_budget') return handleApproveBudget(ss, params);
+    if (action === 'set_invoice')    return handleSetInvoice(ss, params);
+    if (action === 'log_payment')    return handleLogPayment(ss, params);
+
+    return jsonOut({ ok:false, error:'Unknown action' });
+  } catch (err) {
+    return jsonOut({ ok:false, error: err.toString() });
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// MAIN POST HANDLER
+// ═══════════════════════════════════════════════════════════════════════
+function doPost(e) {
+  // Every reply is JSON the phone can read: {status:'ok'|'stale'|'busy'|'error'}.
+  // The form only treats a day as synced when it gets 'ok' (or 'stale').
+  const reply = obj => ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+  let lock = null;
+  try {
+    const data = JSON.parse(e.postData.contents);
+
+    // One write at a time. Two phones (or a retry arriving while the first
+    // attempt is still running) would otherwise delete and re-append each
+    // other's rows for the same day.
+    lock = LockService.getScriptLock();
+    if (!lock.tryLock(30000)) return reply({ status: 'busy' });
+
+    // Ignore an older copy of a day that arrives after a newer one
+    // (a delayed retry from a phone that had lost signal).
+    const props = PropertiesService.getScriptProperties();
+    const key = 'ttw_last_' + data.day_id;
+    const prev = props.getProperty(key) || '';
+    const stamp = (data.submitted_at || '').toString();
+    if (prev && stamp && stamp < prev) return reply({ status: 'stale', day_id: data.day_id });
+
+    const ss = getSheet();
+    writeDailySummary(ss, data);
+    writeStageTransitions(ss, data);   // replaces old Vehicle Log (one row per transition)
+    writeVehicleHistory(ss, data);
+    writeReworkLog(ss, data);
+    writeFollowUps(ss, data);
+    writeAttendance(ss, data);
+    SpreadsheetApp.flush();
+
+    if (stamp) props.setProperty(key, stamp);
+    // Tidy: forget day stamps older than 30 days
+    try {
+      const cutoff = Date.now() - 30 * 24 * 3600 * 1000;
+      const all = props.getProperties();
+      Object.keys(all).forEach(k => {
+        if (k.indexOf('ttw_last_') === 0) {
+          const t = Date.parse(all[k]); if (!isNaN(t) && t < cutoff) props.deleteProperty(k);
+        }
+      });
+    } catch (ignore) {}
+
+    return reply({ status: 'ok', day_id: data.day_id, vehicles: (data.vehicles || []).length });
+
+  } catch (err) {
+    console.error('doPost error:', err);
+    return reply({ status: 'error', message: err.toString() });
+  } finally {
+    if (lock) { try { lock.releaseLock(); } catch (ignore) {} }
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// SHEET 1 — Daily Summary  (upsert by day_id)
+// ═══════════════════════════════════════════════════════════════════════
+function writeDailySummary(ss, data) {
+  // Section columns come from the garage config (Stages sheet → Section).
+  // Columns are matched BY NAME, so existing sheets keep working and any new
+  // section simply gets its own columns added on the right.
+  const g = getGarageConfig_(false);
+  const sectionOf = {};
+  g.sections.forEach(sec => sec.stages.forEach(id => { sectionOf[id] = sec; }));
+  const pre  = ['Day ID','Date','Staff','Synced At','Final'];
+  const post = ['Total Vehicles','New Jobs','Rework','Completed','On Hold','Comments'];
+  const codeOf = sec => sec.code || sec.label;
+  const wanted = pre.concat(
+    g.sections.map(sec => sec.label),
+    g.sections.map(sec => codeOf(sec) + ' Done'),
+    g.sections.map(sec => codeOf(sec) + ' Bal'),
+    post);
+
+  let ws = ss.getSheetByName('Daily Summary');
+  if (!ws) {
+    ws = ss.insertSheet('Daily Summary');
+    ws.appendRow(wanted);
+    formatHeaderRow(ws, 1, wanted.length);
+  }
+  // Find the header row (row 1, or row 2 when a title row sits above it)
+  const all = ws.getDataRange().getValues();
+  let hRow = 0;
+  for (let i = 0; i < Math.min(all.length, 4); i++) {
+    if ((all[i][0]||'').toString().trim() === 'Day ID') { hRow = i; break; }
+  }
+  let hdrs = all[hRow].map(x => (x||'').toString().trim());
+  while (hdrs.length && !hdrs[hdrs.length-1]) hdrs.pop();
+  const missing = wanted.filter(h => hdrs.indexOf(h) < 0);
+  if (missing.length) {
+    ws.getRange(hRow + 1, hdrs.length + 1, 1, missing.length).setValues([missing])
+      .setFontWeight('bold').setBackground('#1A3C5E').setFontColor('#ffffff');
+    hdrs = hdrs.concat(missing);
+  }
+
+  const vehicles = data.vehicles || [];
+  const vals = {};
+  g.sections.forEach(sec => { vals[sec.label] = 0; vals[codeOf(sec)+' Done'] = 0; vals[codeOf(sec)+' Bal'] = 0; });
+  let totalV=0, newJobs=0, reworkV=0, completedV=0, onHoldV=0;
+  vehicles.forEach(v => {
+    const sec = sectionOf[v.currentStageId];
+    if (sec) {
+      vals[sec.label]++;
+      if (v.collected) vals[codeOf(sec)+' Done']++;
+      else vals[codeOf(sec)+' Bal']++;
+    }
+    totalV++;
+    if (v.isRework) reworkV++; else newJobs++;
+    if (v.collected) completedV++;
+    else if (v.onHold) onHoldV++;
+  });
+
+  // Ensure dates are plain strings to prevent Google Sheets auto-conversion
+  const safeDate = (data.date||'').toString().substring(0,10);
+  const safeSyncedAt = (data.submitted_at||'').toString().substring(0,19).replace('T',' ');
+  Object.assign(vals, {
+    'Day ID': data.day_id, 'Date': safeDate, 'Staff': data.staff, 'Synced At': safeSyncedAt,
+    'Final': data.is_final, 'Total Vehicles': totalV, 'New Jobs': newJobs, 'Rework': reworkV,
+    'Completed': completedV, 'On Hold': onHoldV, 'Comments': data.comments || ''
+  });
+  const row = hdrs.map(h => (h in vals) ? vals[h] : '');
+
+  let found = -1;
+  for (let i = hRow + 1; i < all.length; i++) {
+    if (all[i][0] === data.day_id) { found = i + 1; break; }
+  }
+  if (found > 0) ws.getRange(found, 1, 1, row.length).setValues([row]);
+  else ws.appendRow(row);
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// SHEET 2 — Stage Transitions  (ONE ROW PER STAGE TRANSITION PER VEHICLE)
+// This replaces the old Vehicle Log and enables proper reporting
+// ═══════════════════════════════════════════════════════════════════════
+// ── Offline sign-off verification (KDF helpers identical to the read script) ──
+const OFFLINE_KDF_ITER = 200;
+function hex_(bytes) { return bytes.map(b => ((b < 0 ? b + 256 : b)).toString(16).padStart(2, '0')).join(''); }
+function sha256Hex_(str) { return hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, str, Utilities.Charset.UTF_8)); }
+function ttwSalt_(name) { return sha256Hex_('ttw-salt|' + name).slice(0, 32); }
+function ttwKdf_(pin, salt) {
+  let h = salt + ':' + pin;
+  for (let i = 0; i < OFFLINE_KDF_ITER; i++) h = sha256Hex_(h + ':' + pin);
+  return h;
+}
+
+// name -> pin, read from the Config staff table (columns found by header name)
+function getPinMap_(ss) {
+  const map = {};
+  const ws = ss.getSheetByName('Config');
+  if (!ws) return map;
+  const data = ws.getDataRange().getValues();
+  let start = -1;
+  for (let i = 0; i < data.length; i++) {
+    if ((data[i][0]||'').toString().trim() === 'STAFF & SIGN-OFF PERSONNEL') { start = i; break; }
+  }
+  if (start < 0) return map;
+  let nameIdx = 0, pinIdx = 1;
+  for (let h = start + 1; h <= start + 2 && h < data.length; h++) {
+    if ((data[h][0]||'').toString().trim().toLowerCase() === 'name') {
+      const hdr = data[h].map(c => (c||'').toString().trim().toLowerCase());
+      nameIdx = hdr.indexOf('name'); pinIdx = hdr.indexOf('pin'); if (pinIdx < 0) pinIdx = 1;
+      break;
+    }
+  }
+  for (let i = start + 3; i < data.length; i++) {
+    const name = (data[i][nameIdx]||'').toString().trim();
+    const pin  = (data[i][pinIdx]||'').toString().trim();
+    if (!name && !pin) break;
+    if (name && pin && !map[name]) map[name] = pin;
+  }
+  return map;
+}
+
+// Check one sign-off. Online ones were checked live by the read script;
+// offline ones carry a proof (HMAC over the sign-off details keyed by a value
+// only derivable from the PIN), re-computed here against the real PIN.
+function verifySignoff_(ctx, reg, stageId, role, so) {
+  if (so.mode !== 'offline') return so.mode === 'online' ? 'Verified online' : '';
+  if (!so.proof || !so.nonce) return 'UNVERIFIED — offline sign-off with no proof';
+  if (!ctx.pins) ctx.pins = getPinMap_(ctx.ss);
+  const pin = ctx.pins[so.name];
+  if (!pin) return 'UNVERIFIED — name not on staff list';
+  const salt = ttwSalt_(so.name);
+  const cache = CacheService.getScriptCache();
+  const ck = 'k|' + so.name + '|' + sha256Hex_(pin + salt).slice(0, 12);
+  let k = cache.get(ck);
+  if (!k) { k = ttwKdf_(pin, salt); cache.put(ck, k, 600); }
+  const msg = [so.name, role, reg, stageId, so.day || '', so.time || '', so.nonce].join('|');
+  const expect = hex_(Utilities.computeHmacSha256Signature(msg, k));
+  return expect === so.proof ? 'Verified offline' : 'UNVERIFIED — offline proof did not match the PIN';
+}
+
+function writeStageTransitions(ss, data) {
+  let ws = ss.getSheetByName('Stage Transitions');
+  if (!ws) {
+    ws = ss.insertSheet('Stage Transitions');
+    const hdrs = [
+      'Day ID','Date','Reg #','Owner Name','Owner Phone','Job Type','Is Rework',
+      'Stage','Stage Label','Event','Timestamp','Day of Event',
+      'Signed By (Role)','Signed By (Name)','Sign-off Time',
+      'On Hold','Hold Estimate','Hold Supplier',
+      'Custodian','Estimate (hrs)','Comments','Verification'
+    ];
+    ws.appendRow(hdrs);
+    formatHeaderRow(ws, 1, hdrs.length);
+  }
+  // Older sheets: add the Verification column header (column V) if missing
+  // (header sits in row 1, or row 2 when a title row is above it)
+  const hRowST = ((ws.getRange(1, 1).getValue()||'').toString().trim() === 'Day ID') ? 1 : 2;
+  if (!ws.getRange(hRowST, 22).getValue()) {
+    ws.getRange(hRowST, 22).setValue('Verification').setFontWeight('bold').setBackground('#1A3C5E').setFontColor('#ffffff');
+  }
+  const vctx = { ss: ss };
+
+  // Delete existing rows for this day_id
+  deleteRowsByCol(ws, 0, data.day_id);
+
+  (data.vehicles || []).forEach(v => {
+    const statusLog = v.statusLog || [];
+    const stageEstimates = v.stageEstimates || {};
+    const stageCust = v.stageCustodians || {};
+    const custodianFor = (stageId) => (stageCust[stageId] !== undefined && stageCust[stageId] !== '')
+      ? stageCust[stageId] : (Object.keys(stageCust).length ? '' : (v.custodian || ''));
+    const estimateFor = (stageId) => (stageEstimates[stageId] !== undefined && stageEstimates[stageId] !== '')
+      ? stageEstimates[stageId] : (v.estimate || '');
+
+    // Write one row per log event
+    statusLog.forEach(entry => {
+      const rowStage = entry.stage || v.currentStageId;
+      ws.appendRow([
+        data.day_id, data.date,
+        v.reg, v.ownerName||'', v.ownerPhone||'',
+        v.jobType||'', v.isRework ? 'Yes':'No',
+        rowStage, entry.stageLabel || '',
+        entry.event || '', entry.time || '', entry.day || data.date,
+        '', '', '',  // sign-offs written separately below
+        v.onHold ? 'Yes':'No', v.holdEstimate||'', v.holdSupplier||'',
+        custodianFor(rowStage), estimateFor(rowStage), '', ''
+      ]);
+    });
+
+    // Write sign-off rows — one per sign-off per stage
+    Object.entries(v.signoffs || {}).forEach(([stageId, roles]) => {
+      Object.entries(roles).forEach(([role, so]) => {
+        ws.appendRow([
+          data.day_id, data.date,
+          v.reg, v.ownerName||'', v.ownerPhone||'',
+          v.jobType||'', v.isRework ? 'Yes':'No',
+          stageId, '', 'Sign-off recorded',
+          so.time||'', so.day||data.date,
+          role, so.name||'', so.time||'',
+          '', '', '',
+          custodianFor(stageId), estimateFor(stageId), '',
+          verifySignoff_(vctx, v.reg, stageId, role, so)
+        ]);
+      });
+    });
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// SHEET 3 — Vehicle History  (cumulative cross-day per reg)
+// ═══════════════════════════════════════════════════════════════════════
+function writeVehicleHistory(ss, data) {
+  let ws = ss.getSheetByName('Vehicle History');
+  if (!ws) {
+    ws = ss.insertSheet('Vehicle History');
+    const hdrs = [
+      'Reg #','Owner Name','Owner Phone','Total Visits','Rework Count',
+      'First Seen','Last Seen','Last Job Type','Last Stage Reached',
+      'Last Job Description','Collected','Collected At',
+      'Lifetime Stage Events','Lifetime Sign-offs'
+    ];
+    ws.appendRow(hdrs);
+    formatHeaderRow(ws, 1, hdrs.length);
+  }
+
+  const allData = ws.getDataRange().getValues();
+
+  (data.vehicles || []).forEach(v => {
+    if (!v.reg) return;
+    const reg = v.reg.toUpperCase().replace(/\s+/g,'');
+
+    const stageHistory = (v.statusLog||[])
+      .map(e => `[${e.day||''} ${e.time}] ${e.event}`).join(' | ');
+    const signoffStr = [];
+    Object.entries(v.signoffs||{}).forEach(([stage, roles]) => {
+      Object.entries(roles).forEach(([role, so]) => {
+        signoffStr.push(`${stage}/${role}: ${so.name} @ ${so.time} (${so.day})`);
+      });
+    });
+
+    let rowIdx = -1;
+    for (let i = 1; i < allData.length; i++) {
+      if ((allData[i][0]||'').toString().toUpperCase().replace(/\s+/g,'') === reg) {
+        rowIdx = i + 1; break;
+      }
+    }
+
+    if (rowIdx > 0) {
+      const ex       = allData[rowIdx-1];
+      const visits   = parseInt(ex[3]||'0') + 1;
+      const reworks  = parseInt(ex[4]||'0') + (v.isRework ? 1 : 0);
+      const prevHist = ex[12]||'';
+      const prevSO   = ex[13]||'';
+      ws.getRange(rowIdx, 1, 1, 14).setValues([[
+        v.reg, v.ownerName||ex[1], v.ownerPhone||ex[2],
+        visits, reworks,
+        ex[5]||data.date, data.date,
+        v.jobType||'', v.currentStageId||'',
+        v.job||'', v.collected?'Yes':'No', v.collectedAt||'',
+        prevHist + (prevHist?' ||| ':'') + `[${data.date}] ` + stageHistory,
+        prevSO   + (prevSO  ?' ||| ':'') + signoffStr.join(' || ')
+      ]]);
+    } else {
+      ws.appendRow([
+        v.reg, v.ownerName||'', v.ownerPhone||'',
+        1, v.isRework?1:0,
+        data.date, data.date,
+        v.jobType||'', v.currentStageId||'',
+        v.job||'', v.collected?'Yes':'No', v.collectedAt||'',
+        `[${data.date}] ` + stageHistory,
+        signoffStr.join(' || ')
+      ]);
+    }
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// SHEET 4 — Rework Log  (separate, excluded from main stats)
+// ═══════════════════════════════════════════════════════════════════════
+function writeReworkLog(ss, data) {
+  let ws = ss.getSheetByName('Rework Log');
+  if (!ws) {
+    ws = ss.insertSheet('Rework Log');
+    const hdrs = [
+      'Day ID','Date','Reg #','Owner Name','Owner Phone',
+      'Complaint','Responsible Sections','Previous Visit Date','Previous Job',
+      'Current Stage','On Hold','Collected','Collected At',
+      'Billing Outcome','Amount Charged','Stage History','Sign-offs'
+    ];
+    ws.appendRow(hdrs);
+    formatHeaderRow(ws, 1, hdrs.length);
+  }
+
+  deleteRowsByCol(ws, 0, data.day_id);
+
+  (data.vehicles||[]).filter(v => v.isRework).forEach(v => {
+    const stageHist = (v.statusLog||[]).map(e=>`[${e.time}] ${e.event}`).join(' | ');
+    const soStr = [];
+    Object.entries(v.signoffs||{}).forEach(([stage,roles]) => {
+      Object.entries(roles).forEach(([role,so]) => soStr.push(`${stage}/${role}: ${so.name}`));
+    });
+    const prevVisit = (v.prevVisits||[]).slice(-1)[0];
+
+    ws.appendRow([
+      data.day_id, data.date,
+      v.reg, v.ownerName||'', v.ownerPhone||'',
+      v.reworkComplaint||'',
+      (v.reworkSections||[]).join(', '),
+      prevVisit ? prevVisit.date : '',
+      prevVisit ? prevVisit.job  : '',
+      v.currentStageId||'', v.onHold?'Yes':'No',
+      v.collected?'Yes':'No', v.collectedAt||'',
+      v.billingOutcome||'', v.billingAmount||'',
+      stageHist, soStr.join(' || ')
+    ]);
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// SHEET 5 — Follow-ups  (post-collection survey tracker)
+// ═══════════════════════════════════════════════════════════════════════
+function writeFollowUps(ss, data) {
+  const cfg = getConfig();
+  const surveyDays = parseInt(cfg['Survey Reminder Days']||'7');
+
+  let ws = ss.getSheetByName('Follow-ups');
+  if (!ws) {
+    ws = ss.insertSheet('Follow-ups');
+    ws.appendRow(['Reg #','Owner Name','Owner Phone','Collection Date',
+      'Survey Due Date','Survey Sent','Survey Response','WhatsApp Link','Notes']);
+    formatHeaderRow(ws, 1, 9);
+    ws.setFrozenRows(1);
+  }
+
+  const allData = ws.getDataRange().getValues();
+
+  (data.vehicles||[]).filter(v => v.collected && !v.isRework && v.reg).forEach(v => {
+    const reg = v.reg.toUpperCase().replace(/\s+/g,'');
+
+    // Match by reg number ONLY — one follow-up row per vehicle ever
+    const exists = allData.some((row, i) =>
+      i > 0 && (row[0]||'').toString().toUpperCase().replace(/\s+/g,'') === reg
+    );
+    if (exists) return;
+
+    // Write dates as plain YYYY-MM-DD strings to avoid Date object serialization
+    const collDateObj = new Date(data.date);
+    collDateObj.setDate(collDateObj.getDate() + surveyDays);
+    const collDateStr = data.date.toString().substring(0, 10);
+    const dueDate     = Utilities.formatDate(collDateObj, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+
+    const cfg2 = getConfig();
+    const wn   = cfg2['Workshop Name'] || 'Timely Toolbox Workshop';
+    const phone = (v.ownerPhone||'').replace(/[^0-9]/g,'');
+    const dial  = getGarageConfig_(false).settings.dialCode;
+    const intl  = phone.startsWith('0') ? dial+phone.slice(1) : phone;
+    const msg   = encodeURIComponent(
+      `Hello ${v.ownerName||'valued customer'}, we hope you are enjoying your vehicle *${v.reg}* after your recent service at ${wn}. We would love to hear your feedback! Your response helps us serve you better. Thank you!`
+    );
+    const waLink = intl ? `https://wa.me/${intl}?text=${msg}` : '';
+
+    ws.appendRow([v.reg, v.ownerName||'', v.ownerPhone||'',
+      collDateStr, dueDate, 'No', '', waLink, '']);
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// SHEET 6 — Attendance  (one row per staff member per day)
+// ═══════════════════════════════════════════════════════════════════════
+function writeAttendance(ss, data) {
+  let ws = ss.getSheetByName('Attendance');
+  if (!ws) {
+    ws = ss.insertSheet('Attendance');
+    const hdrs = ['Day ID','Date','Staff Name','Role','Present'];
+    ws.appendRow(hdrs);
+    formatHeaderRow(ws, 1, hdrs.length);
+  }
+
+  deleteRowsByCol(ws, 0, data.day_id);
+
+  (data.attendance || []).forEach(a => {
+    ws.appendRow([data.day_id, data.date, a.name||'', a.role||'', a.present ? 'Yes' : 'No']);
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// DAILY EMAIL REPORT — triggered at configured time each morning
+// ═══════════════════════════════════════════════════════════════════════
+function sendDailyReport() {
+  const cfg = getConfig();
+  const g   = getGarageConfig_(false);
+  const cur = g.settings.currency;
+  const ss  = getSheet();
+  const mgmtEmails = (cfg['Management Emails']||'').split(',').map(e=>e.trim()).filter(Boolean);
+  const opsEmails  = (cfg['Ops Team Emails']||'').split(',').map(e=>e.trim()).filter(Boolean);
+  if (!mgmtEmails.length && !opsEmails.length) return;
+
+  // Sheets turns "2026-11-01" text into real dates, so every comparison goes
+  // through dateStr_(). "Today" uses the spreadsheet's timezone (not UTC).
+  const tz       = ss.getSpreadsheetTimeZone();
+  const dateStr_ = v => v instanceof Date
+    ? Utilities.formatDate(v, tz, 'yyyy-MM-dd')
+    : (v||'').toString().trim().substring(0,10);
+  const calToday = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  const wn       = cfg['Workshop Name'] || 'Timely Toolbox Workshop';
+  const dsWs     = ss.getSheetByName('Daily Summary');
+  const stWs     = ss.getSheetByName('Stage Transitions');
+  const rwWs     = ss.getSheetByName('Rework Log');
+  const fuWs     = ss.getSheetByName('Follow-ups');
+
+  // The report covers the most recent day that has a Daily Summary at or
+  // before today. At 7am the workshop hasn't opened yet, so this is the last
+  // day worked (yesterday, or Saturday on a Monday) rather than an empty today.
+  let today = calToday;
+  if (dsWs) {
+    const days = dsWs.getDataRange().getValues().slice(1).map(r => dateStr_(r[1])).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= calToday).sort();
+    if (days.length) today = days[days.length-1];
+  }
+
+  // Get the report day's summary row
+  let todaySummary = null, dsHdr = [];
+  if (dsWs) {
+    const dsData = dsWs.getDataRange().getValues();
+    for (let i = 0; i < Math.min(dsData.length, 4); i++) {
+      if ((dsData[i][0]||'').toString().trim() === 'Day ID') { dsHdr = dsData[i].map(x => (x||'').toString().trim()); break; }
+    }
+    for (let i = 1; i < dsData.length; i++) {
+      if (dateStr_(dsData[i][1]) === today) { todaySummary = dsData[i]; break; }
+    }
+  }
+
+  // Stage transition counts for today
+  let stageBreakdown = '';
+  if (stWs) {
+    const stData = stWs.getDataRange().getValues();
+    const stageCounts = {};
+    stData.slice(1).filter(r => dateStr_(r[1])===today && !r[17]).forEach(r => {
+      const stage = r[8]||r[7]||'Unknown';
+      stageCounts[stage] = (stageCounts[stage]||0) + 1;
+    });
+    stageBreakdown = Object.entries(stageCounts)
+      .map(([s,n]) => `  • ${s}: ${n} event(s)`).join('\n');
+  }
+
+  // Active reworks today
+  let reworkInfo = '';
+  if (rwWs) {
+    const rwData = rwWs.getDataRange().getValues();
+    const todayRework = rwData.slice(1).filter(r => dateStr_(r[1])===today);
+    if (todayRework.length) {
+      reworkInfo = '\n\nREWORK VEHICLES:\n' +
+        todayRework.map(r => `  • ${r[2]} (${r[3]||'—'}) — ${r[6]||'complaint noted'}`).join('\n');
+    }
+  }
+
+  // Follow-ups due today
+  let fuInfo = '';
+  if (fuWs) {
+    const fuData = fuWs.getDataRange().getValues();
+    const dueSurveys = fuData.slice(1).filter(r => dateStr_(r[4])===calToday && r[5]!=='Yes');
+    if (dueSurveys.length) {
+      fuInfo = '\n\nSURVEYS DUE TODAY:\n' +
+        dueSurveys.map(r => `  • ${r[0]} — ${r[1]||'—'} (collected ${r[3]})`).join('\n');
+    }
+  }
+
+  // Pending budget approvals — backup channel alongside the in-app WhatsApp
+  // alert, in case that gets missed or the alert button never gets tapped
+  let budgetInfo = '';
+  const jcWs = ss.getSheetByName('Job Costing');
+  if (jcWs) {
+    const pending = jcWs.getDataRange().getValues().slice(1).filter(r => (r[4]||'').toString().trim().toLowerCase() === 'yes');
+    if (pending.length) {
+      budgetInfo = '\n\nPENDING BUDGET APPROVALS:\n' +
+        pending.map(r => {
+          const reg = r[0]||'—';
+          const estimate = parseFloat(r[1]) || 0;
+          const actual = sumCostEntries(ss, reg.toString());
+          return `  • ${reg} — estimate ${cur}${estimate.toFixed(2)}, actual ${cur}${actual.toFixed(2)} — needs Director approval`;
+        }).join('\n');
+    }
+  }
+
+  const ts = todaySummary;
+  // Pull a value from today's summary row by column name
+  const tv = h => { const i = dsHdr.indexOf(h); return (ts && i >= 0 && ts[i] !== '') ? ts[i] : (ts && i >= 0 ? 0 : '—'); };
+  const sectionLines = g.sections.map(sec => `  • ${sec.label}: ${tv(sec.label)}`).join('\n');
+
+  // Today's compliment — present/total/% and absent names, straight from
+  // the Attendance sheet. Self-contained here since Apps Script 1 and 2
+  // don't share code; mirrors getTodaysCompliment() in Apps Script 2.
+  let complimentLine = ts ? tv('Staff') : 'Not yet recorded';
+  let absentInfo = '';
+  const attWs = ss.getSheetByName('Attendance');
+  if (attWs) {
+    const attRows = attWs.getDataRange().getValues().slice(1).filter(r => {
+      if (!r[2] || r[2] === 'Staff Name') return false;
+      return dateStr_(r[1]) === today;
+    });
+    if (attRows.length) {
+      const presentRows = attRows.filter(r => (r[4]||'').toString().trim().toLowerCase() === 'yes');
+      const absentRows  = attRows.filter(r => (r[4]||'').toString().trim().toLowerCase() !== 'yes');
+      const pct = Math.round(presentRows.length / attRows.length * 100);
+      complimentLine = `${ts ? tv('Staff') : 'Recorded'} — ${presentRows.length}/${attRows.length} present (${pct}%)`;
+      if (absentRows.length) {
+        absentInfo = '\n\nABSENT:\n' + absentRows.map(r => `  • ${r[2]} (${r[3]||'—'})`).join('\n');
+      }
+    }
+  }
+
+  // Offline sign-offs that failed the server check today
+  let unverifiedInfo = '';
+  if (stWs) {
+    const bad = stWs.getDataRange().getValues().slice(1).filter(r => dateStr_(r[1])===today && (r[21]||'').toString().indexOf('UNVERIFIED') === 0);
+    const seenU = {};
+    const lines = [];
+    bad.forEach(r => {
+      const k = [r[2], r[7], r[12], r[13]].join('|');
+      if (seenU[k]) return; seenU[k] = true;
+      lines.push(`  • ${r[2]} — ${r[12]} signed by ${r[13]} (${r[21]})`);
+    });
+    if (lines.length) unverifiedInfo = '\n\nUNVERIFIED SIGN-OFFS (please review):\n' + lines.join('\n');
+  }
+
+  const subject = `[${wn}] Daily Workshop Report — ${today}`;
+  const body = `Good morning,
+
+Here is the workshop report for ${wn}.
+
+REPORT FOR: ${today}${today !== calToday ? ' (last day with recorded activity)' : ''}${ts ? '' : '\n⚠ No Daily Summary was recorded for this day — the form may not have synced.'}
+STAFF COMPLIMENT: ${complimentLine}
+
+VEHICLE SUMMARY:
+  • Total vehicles: ${tv('Total Vehicles')}
+  • New jobs: ${tv('New Jobs')}
+  • Rework: ${tv('Rework')}
+  • Completed: ${tv('Completed')}
+  • On hold: ${tv('On Hold')}
+
+SECTION BREAKDOWN (vehicles currently):
+${sectionLines}
+
+STAGE ACTIVITY:
+${stageBreakdown || '  No stage events recorded yet'}
+${reworkInfo}
+${fuInfo}
+${budgetInfo}
+${absentInfo}${unverifiedInfo}
+
+This is an automated report from ${wn} Vehicle Journey Management System.`;
+
+  const allRecipients = [...new Set([...mgmtEmails, ...opsEmails])];
+  allRecipients.forEach(email => {
+    try { MailApp.sendEmail(email, subject, body); } catch(err) { console.error('Email failed:', email, err); }
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// SURVEY CHECKER — runs daily, highlights due follow-ups
+// ═══════════════════════════════════════════════════════════════════════
+function checkDueSurveys() {
+  const ss    = getSheet();
+  const ws    = ss.getSheetByName('Follow-ups');
+  if (!ws) return;
+
+  const tz    = ss.getSpreadsheetTimeZone();
+  const today = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  const data  = ws.getDataRange().getValues();
+  let dueCnt  = 0;
+
+  for (let i = 1; i < data.length; i++) {
+    const dv    = data[i][4];
+    const due   = dv instanceof Date ? Utilities.formatDate(dv, tz, 'yyyy-MM-dd') : (dv||'').toString().trim().substring(0,10);
+    const sent  = (data[i][5]||'').toString().trim().toLowerCase();
+    const range = ws.getRange(i+1, 1, 1, 9);
+    if      (sent === 'yes') range.setBackground('#e8f5e9');
+    else if (due  === today) { range.setBackground('#fff9c4'); dueCnt++; }
+    else if (due  <  today)  range.setBackground('#fce8e6');
+    else                      range.setBackground('#ffffff');
+  }
+
+  if (dueCnt > 0) sendDailyReport();
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// SETUP — run once to install triggers
+// ═══════════════════════════════════════════════════════════════════════
+function setupTriggers() {
+  ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
+  const cfg  = getConfig();
+  const hour = parseInt(cfg['Daily Report Time']||'7');
+
+  ScriptApp.newTrigger('sendDailyReport')
+    .timeBased().everyDays(1).atHour(hour).create();
+  ScriptApp.newTrigger('checkDueSurveys')
+    .timeBased().everyDays(1).atHour(hour).create();
+
+  Logger.log('Triggers set for ' + hour + ':00 daily');
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// HELPERS
+// ═══════════════════════════════════════════════════════════════════════
+function upsertRow(ws, colIdx, matchVal, rowData) {
+  const all = ws.getDataRange().getValues();
+  let found = -1;
+  for (let i = 1; i < all.length; i++) {
+    if (all[i][colIdx] === matchVal) { found = i+1; break; }
+  }
+  if (found > 0) ws.getRange(found, 1, 1, rowData.length).setValues([rowData]);
+  else ws.appendRow(rowData);
+}
+
+function deleteRowsByCol(ws, colIdx, matchVal) {
+  const all = ws.getDataRange().getValues();
+  for (let i = all.length-1; i >= 1; i--) {
+    if (all[i][colIdx] === matchVal) ws.deleteRow(i+1);
+  }
+}
+
+function formatHeaderRow(ws, row, numCols) {
+  const r = ws.getRange(row, 1, 1, numCols);
+  r.setFontWeight('bold').setBackground('#1A3C5E')
+   .setFontColor('#ffffff').setFontFamily('Arial').setFontSize(10);
+  ws.setFrozenRows(row);
+}

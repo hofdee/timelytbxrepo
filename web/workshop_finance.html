@@ -1,0 +1,922 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>TTW Finance</title>
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600&family=Roboto:wght@400;500&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --blue:#1a73e8;--dark:#1A3C5E;--green:#1e8e3e;--orange:#e65100;--red:#d93025;
+  --yellow:#f29900;--gold:#8a6d00;--text:#202124;--text2:#5f6368;--text3:#9aa0a6;
+  --border:#dadce0;--bg:#f1f3f4;--white:#fff;
+  --shadow:0 1px 3px rgba(60,64,67,.3),0 2px 6px rgba(60,64,67,.15);--r:10px;
+}
+body{font-family:'Roboto',sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+/* PIN */
+#pinScreen{position:fixed;inset:0;background:var(--dark);display:flex;align-items:center;justify-content:center;z-index:1000;flex-direction:column;gap:20px}
+.pin-logo{color:#fff;font-family:'Google Sans',sans-serif;font-size:24px;font-weight:600;text-align:center}
+.pin-sub{color:rgba(255,255,255,.6);font-size:13px}
+.pin-card{background:#fff;border-radius:16px;padding:28px 24px;width:300px;box-shadow:0 8px 32px rgba(0,0,0,.3)}
+.pin-dots{display:flex;justify-content:center;gap:14px;margin-bottom:20px}
+.pin-dot{width:14px;height:14px;border-radius:50%;background:#e0e0e0;transition:all .15s}
+.pin-dot.filled{background:var(--gold);transform:scale(1.1)}
+.pin-keypad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px}
+.pin-key{padding:14px 0;background:#f8f9fa;border:1px solid #e8eaed;border-radius:10px;font-size:20px;font-weight:500;color:var(--text);cursor:pointer;text-align:center;transition:all .1s;user-select:none}
+.pin-key:active{background:#fdf3d6;border-color:var(--gold);transform:scale(.96)}
+.pin-key.del{font-size:14px;color:var(--text2)}
+.pin-key.zero{grid-column:2}
+.pin-err{text-align:center;font-size:12px;color:var(--red);min-height:16px;margin-bottom:6px}
+/* App */
+#app{display:none}
+/* Topbar */
+.topbar{background:var(--dark);padding:0 24px;height:60px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+.tb-left{display:flex;align-items:center;gap:12px}
+.tb-logo{width:36px;height:36px;background:rgba(138,109,0,.35);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px}
+.tb-title{font-family:'Google Sans',sans-serif;font-size:16px;font-weight:500;color:#fff}
+.tb-sub{font-size:11px;color:rgba(255,255,255,.6);margin-top:1px}
+.tb-right{display:flex;align-items:center;gap:12px}
+.finance-badge{background:rgba(138,109,0,.35);color:#f5d76e;font-size:10px;font-weight:600;letter-spacing:.5px;padding:4px 10px;border-radius:12px;text-transform:uppercase}
+/* Nav */
+.nav{background:#fff;border-bottom:1px solid var(--border);display:flex;overflow-x:auto;position:sticky;top:60px;z-index:99}
+.nav::-webkit-scrollbar{display:none}
+.nav-tab{padding:14px 20px;font-size:13px;color:var(--text2);cursor:pointer;white-space:nowrap;border-bottom:3px solid transparent;font-family:'Google Sans',sans-serif;transition:all .2s}
+.nav-tab.active{color:var(--gold);border-bottom-color:var(--gold);font-weight:500}
+.nav-tab:hover:not(.active){color:var(--text);background:#f8f9fa}
+/* Content */
+.content{max-width:1100px;margin:0 auto;padding:24px}
+.panel{display:none}.panel.active{display:block}
+/* Cards */
+.card{background:#fff;border-radius:var(--r);box-shadow:var(--shadow);padding:20px;margin-bottom:16px}
+.card-title{font-family:'Google Sans',sans-serif;font-size:14px;font-weight:500;color:var(--text);margin-bottom:16px;display:flex;align-items:center;gap:8px}
+.card-title svg{width:16px;height:16px;stroke:var(--gold);fill:none;stroke-width:2}
+/* Empty / placeholder */
+.empty{text-align:center;padding:48px 24px;color:var(--text3)}
+.empty-icon{font-size:36px;margin-bottom:10px}
+.empty p{font-size:13px;max-width:360px;margin:0 auto}
+.coming-soon-badge{display:inline-block;margin-top:10px;background:#fdf3d6;color:var(--gold);font-size:11px;font-weight:600;padding:3px 10px;border-radius:10px}
+/* Identify screen */
+#identifyScreen{position:fixed;inset:0;background:var(--dark);display:none;align-items:center;justify-content:center;z-index:999;flex-direction:column;gap:20px}
+.id-select{width:100%;font-size:14px;padding:10px 12px;border:1px solid #dadce0;border-radius:8px;outline:none;margin-bottom:14px;appearance:none;background:#fff}
+.who-bar{display:flex;align-items:center;gap:10px}
+.who-name{font-size:12px;color:#fff;font-weight:500}
+.who-role{font-size:10px;color:rgba(255,255,255,.65)}
+.switch-btn{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);border-radius:6px;padding:5px 12px;color:#fff;font-size:11px;cursor:pointer}
+/* Forms */
+.form-row{margin-bottom:12px}
+.form-label{font-size:11px;font-weight:500;color:var(--text2);margin-bottom:5px;display:block}
+.form-input,.form-select{width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;outline:none;font-family:inherit}
+.form-input:focus,.form-select:focus{border-color:var(--gold)}
+.form-submit{background:var(--gold);color:#fff;border:none;border-radius:8px;padding:10px 20px;font-size:13px;font-weight:500;cursor:pointer;font-family:'Google Sans',sans-serif}
+.form-submit:disabled{opacity:.5;cursor:not-allowed}
+.form-status{font-size:12px;margin-top:8px;min-height:16px}
+.form-status.ok{color:var(--green)}
+.form-status.err{color:var(--red)}
+.locked-note{font-size:12px;color:var(--text3);background:#f8f9fa;border-radius:8px;padding:10px 12px}
+.tbl-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{background:var(--dark);color:#fff;padding:10px 14px;text-align:left;font-weight:500;font-size:11px;white-space:nowrap}
+td{padding:10px 14px;border-bottom:1px solid #f1f3f4}
+tr:last-child td{border-bottom:none}
+.pill{display:inline-block;padding:3px 10px;border-radius:12px;font-size:11px;font-weight:500;white-space:nowrap}
+.pill.green{background:#e8f5e9;color:var(--green)}
+.pill.orange{background:#fff3e0;color:var(--orange)}
+.pill.red{background:#fce8e6;color:var(--red)}
+.pill.grey{background:#f1f3f4;color:var(--text2)}
+.loading{text-align:center;padding:32px}
+.spinner{width:32px;height:32px;border:3px solid var(--border);border-top-color:var(--gold);border-radius:50%;animation:spin .7s linear infinite;margin:0 auto 12px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.alert-banner{background:#fff3e0;border:1px solid #ffcc80;border-radius:8px;padding:12px 14px;margin-top:10px}
+.alert-banner-title{font-size:12px;font-weight:600;color:var(--orange);margin-bottom:8px}
+.wa-alert-btn{display:inline-flex;align-items:center;gap:7px;background:#25D366;color:#fff;padding:8px 14px;border-radius:8px;font-size:12px;font-weight:500;text-decoration:none}
+.approve-btn{background:var(--green);color:#fff;border:none;border-radius:6px;padding:7px 14px;font-size:12px;font-weight:500;cursor:pointer}
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;margin-bottom:18px}
+.kpi{background:#fff;border-radius:10px;box-shadow:var(--shadow);padding:16px;border-top:3px solid var(--gold)}
+.kpi-label{font-size:10px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px}
+.kpi-value{font-size:24px;font-weight:500;font-family:'Google Sans',sans-serif;color:var(--text)}
+.kpi.red .kpi-value{color:var(--red)}
+.kpi.green .kpi-value{color:var(--green)}
+.bar-chart{display:flex;flex-direction:column;gap:10px;margin-top:8px}
+.bar-row{display:flex;align-items:center;gap:12px}
+.bar-label{font-size:12px;color:var(--text2);min-width:80px}
+.bar-track{flex:1;background:#f1f3f4;border-radius:6px;height:22px;overflow:hidden}
+.bar-fill{height:100%;border-radius:6px;background:var(--gold);display:flex;align-items:center;padding-left:8px;min-width:32px}
+.bar-val{font-size:11px;font-weight:600;color:#fff;white-space:nowrap}
+.section-label{font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.6px;margin:18px 0 10px}
+</style>
+</head>
+<body>
+
+<!-- PIN -->
+<div id="pinScreen">
+  <div class="pin-logo">🔧 Timely Toolbox Workshop</div>
+  <div class="pin-sub">Finance Access</div>
+  <div class="pin-card">
+    <div class="pin-dots">
+      <div class="pin-dot" id="dp0"></div><div class="pin-dot" id="dp1"></div>
+      <div class="pin-dot" id="dp2"></div><div class="pin-dot" id="dp3"></div>
+    </div>
+    <div class="pin-err" id="pinErr"></div>
+    <div class="pin-keypad">
+      <button class="pin-key" onclick="dp('1')">1</button><button class="pin-key" onclick="dp('2')">2</button><button class="pin-key" onclick="dp('3')">3</button>
+      <button class="pin-key" onclick="dp('4')">4</button><button class="pin-key" onclick="dp('5')">5</button><button class="pin-key" onclick="dp('6')">6</button>
+      <button class="pin-key" onclick="dp('7')">7</button><button class="pin-key" onclick="dp('8')">8</button><button class="pin-key" onclick="dp('9')">9</button>
+      <button class="pin-key zero" onclick="dp('0')">0</button><button class="pin-key del" onclick="dpDel()">⌫</button>
+    </div>
+    <p style="font-size:11px;color:#9aa0a6;text-align:center">Finance PIN set in Google Sheet → Config tab</p>
+  </div>
+</div>
+
+<!-- IDENTIFY -->
+<div id="identifyScreen">
+  <div class="pin-logo">Who's working?</div>
+  <div class="pin-sub">Select your name and enter your personal PIN</div>
+  <div class="pin-card">
+    <select class="id-select" id="idNameSelect"><option value="">Select your name...</option></select>
+    <div class="pin-dots">
+      <div class="pin-dot" id="ip0"></div><div class="pin-dot" id="ip1"></div>
+      <div class="pin-dot" id="ip2"></div><div class="pin-dot" id="ip3"></div>
+    </div>
+    <div class="pin-err" id="idErr"></div>
+    <div class="pin-keypad">
+      <button class="pin-key" onclick="ip('1')">1</button><button class="pin-key" onclick="ip('2')">2</button><button class="pin-key" onclick="ip('3')">3</button>
+      <button class="pin-key" onclick="ip('4')">4</button><button class="pin-key" onclick="ip('5')">5</button><button class="pin-key" onclick="ip('6')">6</button>
+      <button class="pin-key" onclick="ip('7')">7</button><button class="pin-key" onclick="ip('8')">8</button><button class="pin-key" onclick="ip('9')">9</button>
+      <button class="pin-key zero" onclick="ip('0')">0</button><button class="pin-key del" onclick="ipDel()">⌫</button>
+    </div>
+  </div>
+</div>
+
+<!-- APP -->
+<div id="app">
+  <div class="topbar">
+    <div class="tb-left">
+      <div class="tb-logo">💰</div>
+      <div><div class="tb-title" id="tbTitle">Timely Toolbox Workshop</div><div class="tb-sub">Finance</div></div>
+    </div>
+    <div class="tb-right">
+      <div class="who-bar">
+        <div><div class="who-name" id="whoName">—</div><div class="who-role" id="whoRole">—</div></div>
+        <button class="switch-btn" onclick="switchPerson()">Switch</button>
+      </div>
+      <span class="finance-badge">Finance Only</span>
+    </div>
+  </div>
+
+  <div class="nav">
+    <div class="nav-tab active" onclick="sw('active')">Active Jobs</div>
+    <div class="nav-tab" onclick="sw('costentry')">Cost Entry</div>
+    <div class="nav-tab" onclick="sw('approvals')">Pending Approvals</div>
+    <div class="nav-tab" onclick="sw('reports')">Reports</div>
+    <div class="nav-tab" onclick="sw('billing')">Billing & Revenue</div>
+  </div>
+
+  <div class="content">
+
+    <div class="panel active" id="panel-active">
+      <div class="card">
+        <div class="card-title"><svg viewBox="0 0 24 24"><path d="M5 17H3a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v9a2 2 0 01-2 2h-3"/><circle cx="7.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>Active Jobs — Estimate vs Actual</div>
+        <div id="activeJobsContent"><div class="loading"><div class="spinner"></div>Loading...</div></div>
+      </div>
+    </div>
+
+    <div class="panel" id="panel-costentry">
+      <div class="card">
+        <div class="card-title"><svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>Set Estimate Vehicle Cost</div>
+        <div id="estimateFormWrap">
+          <div class="form-row"><label class="form-label">Registration #</label><input class="form-input" id="estReg" placeholder="e.g. ABC 1234" style="text-transform:uppercase"></div>
+          <div class="form-row"><label class="form-label">Estimate Vehicle Cost</label><input class="form-input" id="estAmount" type="number" min="0" step="0.01" placeholder="0.00"></div>
+          <button class="form-submit" onclick="submitEstimate()">Set Estimate</button>
+          <div class="form-status" id="estStatus"></div>
+          <div id="estAlert"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><svg viewBox="0 0 24 24"><path d="M9 12h6m-6 4h6M9 8h1"/><rect x="3" y="3" width="18" height="18" rx="2"/></svg>Log a Cost Entry</div>
+        <div id="costEntryFormWrap">
+          <div class="form-row"><label class="form-label">Registration #</label><input class="form-input" id="ceReg" placeholder="e.g. ABC 1234" style="text-transform:uppercase"></div>
+          <div class="form-row"><label class="form-label">Category</label>
+            <select class="form-select" id="ceCategory">
+              <option value="Parts">Parts</option>
+              <option value="Labor">Labor</option>
+              <option value="Sublet">Sublet</option>
+              <option value="Sundries">Sundries</option>
+            </select>
+          </div>
+          <div class="form-row"><label class="form-label">Description</label><input class="form-input" id="ceDescription" placeholder="e.g. Front bumper — OEM part"></div>
+          <div class="form-row"><label class="form-label">Amount</label><input class="form-input" id="ceAmount" type="number" min="0" step="0.01" placeholder="0.00"></div>
+          <button class="form-submit" onclick="submitCostEntry()">Log Entry</button>
+          <div class="form-status" id="ceStatus"></div>
+          <div id="ceAlert"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" id="panel-approvals">
+      <div class="card">
+        <div class="card-title"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>Pending Approvals</div>
+        <div id="approvalsContent"><div class="loading"><div class="spinner"></div>Loading...</div></div>
+      </div>
+    </div>
+
+    <div class="panel" id="panel-reports">
+      <div class="card">
+        <div class="card-title"><svg viewBox="0 0 24 24"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>Estimate vs Actual — Profitability at a glance</div>
+        <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap">
+          <button class="rpt-period-btn" data-period="day"   onclick="reportsPeriod('day')"   style="padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">Today</button>
+          <button class="rpt-period-btn" data-period="week"  onclick="reportsPeriod('week')"  style="padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">This Week</button>
+          <button class="rpt-period-btn" data-period="month" onclick="reportsPeriod('month')" style="padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">This Month</button>
+          <button class="rpt-period-btn" data-period="all"   onclick="reportsPeriod('all')"   style="padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">All Time</button>
+        </div>
+        <div id="reportsContent"><div class="loading"><div class="spinner"></div>Loading...</div></div>
+      </div>
+    </div>
+
+    <div class="panel" id="panel-billing">
+      <div class="card">
+        <div class="card-title"><svg viewBox="0 0 24 24"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>Billing &amp; Revenue</div>
+        <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap">
+          <button class="bill-period-btn" data-period="day"   onclick="billingPeriod('day')"   style="padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">Today</button>
+          <button class="bill-period-btn" data-period="week"  onclick="billingPeriod('week')"  style="padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">This Week</button>
+          <button class="bill-period-btn" data-period="month" onclick="billingPeriod('month')" style="padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">This Month</button>
+          <button class="bill-period-btn" data-period="all"   onclick="billingPeriod('all')"   style="padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">All Time</button>
+        </div>
+        <div id="billingSummary"><div class="loading"><div class="spinner"></div>Loading...</div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><svg viewBox="0 0 24 24"><path d="M9 12h6m-6 4h6M9 8h1"/><rect x="3" y="3" width="18" height="18" rx="2"/></svg>Record Invoice</div>
+        <div id="invoiceFormWrap">
+          <div class="form-row"><label class="form-label">Registration #</label><input class="form-input" id="invReg" placeholder="e.g. ABC 1234" style="text-transform:uppercase"></div>
+          <div class="form-row"><label class="form-label">Invoice Amount (total for the job)</label><input class="form-input" id="invAmount" type="number" min="0" step="0.01" placeholder="0.00"></div>
+          <div class="form-row"><label class="form-label">Invoice Reference (optional)</label><input class="form-input" id="invRef" placeholder="e.g. INV-0042"></div>
+          <button class="form-submit" onclick="submitInvoice()">Save Invoice</button>
+          <div class="form-status" id="invStatus"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><svg viewBox="0 0 24 24"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>Log a Payment</div>
+        <div id="paymentFormWrap">
+          <div class="form-row"><label class="form-label">Registration #</label><input class="form-input" id="payReg" placeholder="e.g. ABC 1234" style="text-transform:uppercase"></div>
+          <div class="form-row"><label class="form-label">Amount Received</label><input class="form-input" id="payAmount" type="number" min="0" step="0.01" placeholder="0.00"></div>
+          <div class="form-row"><label class="form-label">Method</label>
+            <select class="form-select" id="payMethod">
+              <option value="Cash">Cash</option>
+              <option value="Mobile Money">Mobile Money</option>
+              <option value="Bank Transfer">Bank Transfer</option>
+              <option value="Card">Card</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div class="form-row"><label class="form-label">Reference (optional)</label><input class="form-input" id="payRef" placeholder="e.g. receipt or transaction no."></div>
+          <button class="form-submit" onclick="submitPayment()">Log Payment</button>
+          <div class="form-status" id="payStatus"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><svg viewBox="0 0 24 24"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>Jobs — Revenue, Cost &amp; Profit</div>
+        <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+          <button class="bill-filter-btn" data-filter="all"         onclick="billingFilter('all')"         style="padding:5px 12px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">All</button>
+          <button class="bill-filter-btn" data-filter="outstanding" onclick="billingFilter('outstanding')" style="padding:5px 12px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">Outstanding</button>
+          <button class="bill-filter-btn" data-filter="loss"        onclick="billingFilter('loss')"        style="padding:5px 12px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">Loss-making</button>
+          <button class="bill-filter-btn" data-filter="noinvoice"   onclick="billingFilter('noinvoice')"   style="padding:5px 12px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">Not invoiced</button>
+        </div>
+        <div id="billingJobs"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><svg viewBox="0 0 24 24"><path d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>Rework — Billing Outcome &amp; Cost Impact</div>
+        <div id="billingRework"></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+// Reuses the same Apps Script 2 URL already configured for the Management
+// Dashboard on this device — one reader script serves both interfaces.
+let DASH_URL = localStorage.getItem('ttw_dashUrl') || '';
+// ── Garage settings (name, currency, dialling code) from the Config sheet ──
+let GARAGE_NAME = 'Timely Toolbox Workshop', CURRENCY = '$', DIAL_CODE = '263';
+(function() {
+  const KEY = 'ttw_garageCfg';
+  const apply = (st) => {
+    if (!st) return;
+    GARAGE_NAME = st.name || GARAGE_NAME; CURRENCY = st.currency || CURRENCY; DIAL_CODE = (st.dialCode || DIAL_CODE).toString();
+    document.title = GARAGE_NAME + ' — Finance';
+    document.querySelectorAll('.pin-logo').forEach(e => e.textContent = '🔧 ' + GARAGE_NAME);
+    document.querySelectorAll('.tb-title').forEach(e => e.textContent = GARAGE_NAME);
+  };
+  try { const c = JSON.parse(localStorage.getItem(KEY) || 'null'); if (c) apply(c.settings); } catch(e) {}
+  const url = localStorage.getItem('ttw_dashUrl');
+  if (url) fetch(url + '?action=garage_config').then(r => r.json()).then(j => {
+    if (j && j.ok && j.data && j.data.settings) { try { localStorage.setItem(KEY, JSON.stringify(j.data)); } catch(e) {} apply(j.data.settings); }
+  }).catch(() => {});
+})();
+
+// Apps Script 1 (writer) — reuses the same URL the foreman form already uses.
+let SHEET_URL = localStorage.getItem('ttw_sheetUrl') || '';
+let FIN_PIN = '';
+let FINANCE_PERSON = null; // { name, role, permissions, pin }
+let ALERT_CONFIG = null; // { seniorManagementWhatsApp, workshopName }
+let _activeJobsCache = null;
+let _origEstimateFormHtml = null;
+let _origCostEntryFormHtml = null;
+let _origInvoiceFormHtml = null;
+let _origPaymentFormHtml = null;
+
+// ── STAGE 1: general Finance PIN ────────────────────────────────────────
+let _pin = '';
+function dp(d) {
+  if (_pin.length >= 4) return;
+  _pin += d; updDots();
+  if (_pin.length === 4) setTimeout(verifyFinancePin, 80);
+}
+function dpDel() { _pin = _pin.slice(0,-1); updDots(); document.getElementById('pinErr').textContent=''; }
+function updDots() {
+  for(let i=0;i<4;i++){
+    const el=document.getElementById('dp'+i);
+    if(el) el.className='pin-dot'+(_pin.length>i?' filled':'');
+  }
+}
+async function verifyFinancePin() {
+  if (!DASH_URL) {
+    const url = prompt('Paste your Apps Script 2 (Dashboard) URL:');
+    if (!url) { _pin=''; updDots(); return; }
+    DASH_URL = url.trim(); localStorage.setItem('ttw_dashUrl', DASH_URL);
+  }
+  try {
+    const res  = await fetch(`${DASH_URL}?action=verify_finance&pin=${_pin}`);
+    const json = await res.json();
+    if (json.ok) {
+      FIN_PIN = _pin;
+      document.getElementById('pinScreen').style.display = 'none';
+      showIdentifyScreen();
+    } else {
+      document.getElementById('pinErr').textContent = 'Incorrect PIN — try again';
+      _pin=''; updDots();
+    }
+  } catch(e) {
+    document.getElementById('pinErr').textContent = 'Cannot reach server — check URL';
+    _pin=''; updDots();
+  }
+}
+
+// ── STAGE 2: identify — name + personal PIN ─────────────────────────────
+async function showIdentifyScreen() {
+  document.getElementById('identifyScreen').style.display = 'flex';
+  const sel = document.getElementById('idNameSelect');
+  if (sel.options.length <= 1) {
+    try {
+      const res  = await fetch(`${DASH_URL}?action=finance_names&pin=${FIN_PIN}`);
+      const json = await res.json();
+      if (json.ok) {
+        sel.innerHTML = '<option value="">Select your name...</option>' +
+          json.data.map(p => `<option value="${p.name}">${p.name} (${p.role})</option>`).join('');
+      }
+    } catch(e) { document.getElementById('idErr').textContent = 'Could not load names'; }
+  }
+}
+
+let _idPin = '';
+function ip(d) {
+  if (_idPin.length >= 4) return;
+  _idPin += d; updIdDots();
+  if (_idPin.length === 4) setTimeout(submitIdentify, 80);
+}
+function ipDel() { _idPin = _idPin.slice(0,-1); updIdDots(); document.getElementById('idErr').textContent=''; }
+function updIdDots() {
+  for(let i=0;i<4;i++){
+    const el=document.getElementById('ip'+i);
+    if(el) el.className='pin-dot'+(_idPin.length>i?' filled':'');
+  }
+}
+async function submitIdentify() {
+  const name = document.getElementById('idNameSelect').value;
+  if (!name) { document.getElementById('idErr').textContent = 'Select your name first'; _idPin=''; updIdDots(); return; }
+  try {
+    const res  = await fetch(`${DASH_URL}?action=verify_finance_person&name=${encodeURIComponent(name)}&pin=${_idPin}`);
+    const json = await res.json();
+    if (!json.ok) {
+      document.getElementById('idErr').textContent = 'Incorrect PIN — try again';
+      _idPin=''; updIdDots();
+      return;
+    }
+    FINANCE_PERSON = { name: json.name, role: json.role, permissions: json.permissions||[], pin: _idPin };
+    document.getElementById('identifyScreen').style.display = 'none';
+    document.getElementById('app').style.display = 'block';
+    document.getElementById('whoName').textContent = FINANCE_PERSON.name;
+    document.getElementById('whoRole').textContent = FINANCE_PERSON.role;
+    applyPermissionGating();
+    loadActiveJobs();
+    loadAlertConfig();
+  } catch(e) {
+    document.getElementById('idErr').textContent = 'Cannot reach server — check connection';
+    _idPin=''; updIdDots();
+  }
+}
+
+function switchPerson() {
+  FINANCE_PERSON = null;
+  _idPin = ''; updIdDots();
+  document.getElementById('idErr').textContent = '';
+  document.getElementById('app').style.display = 'none';
+  document.getElementById('identifyScreen').style.display = 'flex';
+}
+
+function applyPermissionGating() {
+  if (_origEstimateFormHtml === null) _origEstimateFormHtml = document.getElementById('estimateFormWrap').innerHTML;
+  if (_origCostEntryFormHtml === null) _origCostEntryFormHtml = document.getElementById('costEntryFormWrap').innerHTML;
+
+  if (_origInvoiceFormHtml === null) _origInvoiceFormHtml = document.getElementById('invoiceFormWrap').innerHTML;
+  if (_origPaymentFormHtml === null) _origPaymentFormHtml = document.getElementById('paymentFormWrap').innerHTML;
+  const canBill = FINANCE_PERSON.permissions.includes('Record Invoice / Payment');
+  document.getElementById('invoiceFormWrap').innerHTML = canBill ? _origInvoiceFormHtml
+    : '<div class="locked-note">Your role (' + FINANCE_PERSON.role + ') does not have permission to record invoices.</div>';
+  document.getElementById('paymentFormWrap').innerHTML = canBill ? _origPaymentFormHtml
+    : '<div class="locked-note">Your role (' + FINANCE_PERSON.role + ') does not have permission to log payments.</div>';
+
+  const canEstimate = FINANCE_PERSON.permissions.includes('Set Estimate Vehicle Cost');
+  const canLogCost  = FINANCE_PERSON.permissions.includes('Log Cost Entry');
+
+  document.getElementById('estimateFormWrap').innerHTML = canEstimate
+    ? _origEstimateFormHtml
+    : '<div class="locked-note">Your role (' + FINANCE_PERSON.role + ') does not have permission to set estimates.</div>';
+
+  document.getElementById('costEntryFormWrap').innerHTML = canLogCost
+    ? _origCostEntryFormHtml
+    : '<div class="locked-note">Your role (' + FINANCE_PERSON.role + ') does not have permission to log cost entries.</div>';
+}
+
+// ── ACTIVE JOBS ──────────────────────────────────────────────────────────
+async function loadActiveJobs() {
+  const el = document.getElementById('activeJobsContent');
+  el.innerHTML = '<div class="loading"><div class="spinner"></div>Loading...</div>';
+  try {
+    const res  = await fetch(`${DASH_URL}?action=finance_active_jobs&name=${encodeURIComponent(FINANCE_PERSON.name)}&pin=${FINANCE_PERSON.pin}`);
+    const json = await res.json();
+    if (!json.ok) { el.innerHTML = `<div class="empty"><p>${json.error||'Could not load active jobs'}</p></div>`; return; }
+    _activeJobsCache = json.data;
+    renderApprovals();
+    if (!json.data.length) { el.innerHTML = '<div class="empty"><div class="empty-icon">🚗</div><p>No active jobs with cost activity yet</p></div>'; return; }
+    el.innerHTML = `<div class="tbl-wrap"><table>
+      <thead><tr><th>Reg #</th><th>Owner</th><th>Stage</th><th>Estimate</th><th>Actual</th><th>Variance</th><th>Status</th></tr></thead>
+      <tbody>${json.data.map(j => {
+        const pillClass = j.status === 'Pending Approval' ? 'orange' : (j.status === 'Within Budget' ? 'green' : 'grey');
+        const varSign = j.variance > 0 ? '+' : '';
+        return `<tr>
+          <td><strong>${j.reg}</strong></td>
+          <td>${j.ownerName||'—'}</td>
+          <td>${j.stageLabel||'—'}</td>
+          <td>${j.estimate ? j.estimate.toFixed(2) : '—'}</td>
+          <td>${j.actual.toFixed(2)}</td>
+          <td>${j.estimate ? varSign+j.variance.toFixed(2) : '—'}</td>
+          <td><span class="pill ${pillClass}">${j.status}</span></td>
+        </tr>`;
+      }).join('')}</tbody>
+    </table></div>`;
+  } catch(e) {
+    el.innerHTML = `<div class="empty"><p>Error: ${e.message}</p></div>`;
+  }
+}
+
+// ── PENDING APPROVALS ────────────────────────────────────────────────────
+function renderApprovals() {
+  const el = document.getElementById('approvalsContent');
+  if (!el) return;
+  const pending = (_activeJobsCache||[]).filter(j => j.status === 'Pending Approval');
+  if (!pending.length) {
+    el.innerHTML = '<div class="empty"><div class="empty-icon">✅</div><p>Nothing pending approval right now</p></div>';
+    return;
+  }
+  const canApprove = FINANCE_PERSON && FINANCE_PERSON.permissions.includes('Approve Budget Overrun');
+  el.innerHTML = `<div class="tbl-wrap"><table>
+    <thead><tr><th>Reg #</th><th>Owner</th><th>Reference</th><th>Actual</th><th>Over by</th><th></th></tr></thead>
+    <tbody>${pending.map(j => {
+      const reference = j.approvedCeiling > 0 ? j.approvedCeiling : j.estimate;
+      const over = Math.round((j.actual - reference) * 100) / 100;
+      return `<tr>
+        <td><strong>${j.reg}</strong></td>
+        <td>${j.ownerName||'—'}</td>
+        <td>${reference.toFixed(2)}</td>
+        <td>${j.actual.toFixed(2)}</td>
+        <td><span class="pill orange">+${over.toFixed(2)}</span></td>
+        <td>${canApprove ? `<button class="approve-btn" onclick="approveBudget('${j.reg}')">Approve</button>` : '<span style="font-size:11px;color:var(--text3)">Director only</span>'}</td>
+      </tr>`;
+    }).join('')}</tbody>
+  </table></div>`;
+}
+
+async function approveBudget(reg) {
+  if (!ensureSheetUrl()) return;
+  if (!confirm(`Approve the current spend on ${reg}? This sets a new budget ceiling at today's actual cost.`)) return;
+  try {
+    const url = `${SHEET_URL}?action=approve_budget&reg=${encodeURIComponent(reg)}&name=${encodeURIComponent(FINANCE_PERSON.name)}&pin=${FINANCE_PERSON.pin}`;
+    const res  = await fetch(url);
+    const json = await res.json();
+    if (json.ok) {
+      loadActiveJobs();
+    } else {
+      alert(json.error || 'Failed to approve');
+    }
+  } catch(e) {
+    alert('Connection error — check the Apps Script 1 URL');
+  }
+}
+
+// ── REPORTS ──────────────────────────────────────────────────────────────
+let _reportsCostEntries = null;
+let _reportsPeriod = 'week';
+
+function inReportPeriod(dateStr, period) {
+  if (!dateStr) return false;
+  if (period === 'all') return true;
+  const d = new Date(dateStr + 'T00:00:00');
+  if (isNaN(d)) return false;
+  const now = new Date(); now.setHours(0,0,0,0);
+  if (period === 'day') return dateStr === now.toISOString().split('T')[0];
+  if (period === 'week') {
+    const weekAgo = new Date(now); weekAgo.setDate(weekAgo.getDate() - 6);
+    return d >= weekAgo && d <= now;
+  }
+  if (period === 'month') return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+  return true;
+}
+
+async function loadReports() {
+  const el = document.getElementById('reportsContent');
+  if (!_activeJobsCache) await loadActiveJobs();
+  if (!_reportsCostEntries) {
+    try {
+      const res  = await fetch(`${DASH_URL}?action=finance_cost_entries&name=${encodeURIComponent(FINANCE_PERSON.name)}&pin=${FINANCE_PERSON.pin}`);
+      const json = await res.json();
+      if (json.ok) _reportsCostEntries = json.data;
+      else { el.innerHTML = `<div class="empty"><p>${json.error||'Could not load cost entries'}</p></div>`; return; }
+    } catch(e) { el.innerHTML = `<div class="empty"><p>Error: ${e.message}</p></div>`; return; }
+  }
+  syncReportsPeriodButtons();
+  renderReports();
+}
+
+function syncReportsPeriodButtons() {
+  document.querySelectorAll('.rpt-period-btn').forEach(b => {
+    const active = b.dataset.period === _reportsPeriod;
+    b.style.background = active ? 'var(--gold)' : '#fff';
+    b.style.color = active ? '#fff' : 'var(--text)';
+    b.style.borderColor = active ? 'var(--gold)' : 'var(--border)';
+  });
+}
+
+function reportsPeriod(p) {
+  _reportsPeriod = p;
+  syncReportsPeriodButtons();
+  renderReports();
+}
+
+function renderReports() {
+  const el = document.getElementById('reportsContent');
+  if (!_activeJobsCache || !_reportsCostEntries) return;
+
+  const jobs = _activeJobsCache.filter(j => inReportPeriod(j.lastActivityDate, _reportsPeriod));
+  const entries = _reportsCostEntries.filter(e => inReportPeriod(e.date, _reportsPeriod));
+
+  const totalEstimate = jobs.reduce((s,j) => s + (j.estimate||0), 0);
+  const totalActual   = jobs.reduce((s,j) => s + (j.actual||0), 0);
+  const totalVariance = Math.round((totalActual - totalEstimate) * 100) / 100;
+  const pendingCount  = jobs.filter(j => j.status === 'Pending Approval').length;
+
+  if (!jobs.length && !entries.length) {
+    el.innerHTML = '<div class="empty"><div class="empty-icon">📊</div><p>No cost activity in this period yet</p></div>';
+    return;
+  }
+
+  const kpiHtml = `<div class="kpi-grid">
+    <div class="kpi"><div class="kpi-label">Jobs</div><div class="kpi-value">${jobs.length}</div></div>
+    <div class="kpi"><div class="kpi-label">Total Estimate</div><div class="kpi-value">${totalEstimate.toFixed(0)}</div></div>
+    <div class="kpi"><div class="kpi-label">Total Actual</div><div class="kpi-value">${totalActual.toFixed(0)}</div></div>
+    <div class="kpi ${totalVariance>0?'red':'green'}"><div class="kpi-label">Variance</div><div class="kpi-value">${totalVariance>0?'+':''}${totalVariance.toFixed(0)}</div></div>
+    <div class="kpi ${pendingCount>0?'red':''}"><div class="kpi-label">Pending Approval</div><div class="kpi-value">${pendingCount}</div></div>
+  </div>`;
+
+  const categoryTotals = {};
+  entries.forEach(e => { categoryTotals[e.category] = (categoryTotals[e.category]||0) + e.amount; });
+  const maxCat = Math.max(...Object.values(categoryTotals), 1);
+  const categoryHtml = Object.keys(categoryTotals).length
+    ? `<div class="section-label">Spend by category</div><div class="bar-chart">${
+        Object.entries(categoryTotals).sort((a,b)=>b[1]-a[1]).map(([cat,amt]) => `
+          <div class="bar-row">
+            <div class="bar-label">${cat}</div>
+            <div class="bar-track"><div class="bar-fill" style="width:${Math.round(amt/maxCat*100)}%"><span class="bar-val">${amt.toFixed(0)}</span></div></div>
+          </div>`).join('')
+      }</div>`
+    : '';
+
+  const tableHtml = jobs.length ? `<div class="section-label">Jobs in this period</div><div class="tbl-wrap"><table>
+    <thead><tr><th>Reg #</th><th>Estimate</th><th>Actual</th><th>Variance</th><th>Status</th></tr></thead>
+    <tbody>${jobs.sort((a,b)=>b.lastActivityDate.localeCompare(a.lastActivityDate)).map(j => {
+      const pillClass = j.status === 'Pending Approval' ? 'orange' : (j.status === 'Within Budget' ? 'green' : 'grey');
+      const varSign = j.variance > 0 ? '+' : '';
+      return `<tr>
+        <td><strong>${j.reg}</strong></td>
+        <td>${j.estimate ? j.estimate.toFixed(2) : '—'}</td>
+        <td>${j.actual.toFixed(2)}</td>
+        <td>${j.estimate ? varSign+j.variance.toFixed(2) : '—'}</td>
+        <td><span class="pill ${pillClass}">${j.status}</span></td>
+      </tr>`;
+    }).join('')}</tbody>
+  </table></div>` : '';
+
+  el.innerHTML = kpiHtml + categoryHtml + tableHtml;
+}
+
+// ── COST ENTRY / SET ESTIMATE ────────────────────────────────────────────
+function ensureSheetUrl() {
+  if (SHEET_URL) return true;
+  const url = prompt('Paste your Apps Script 1 (Form submissions) URL:');
+  if (!url) return false;
+  SHEET_URL = url.trim();
+  localStorage.setItem('ttw_sheetUrl', SHEET_URL);
+  return true;
+}
+
+async function loadAlertConfig() {
+  try {
+    const res  = await fetch(`${DASH_URL}?action=finance_alert_config&pin=${FIN_PIN}`);
+    const json = await res.json();
+    if (json.ok) ALERT_CONFIG = json.data;
+  } catch(e) { /* alert banner just won't render a WA link if this fails */ }
+}
+
+// Builds the "notify Senior Management" banner shown right after a cost
+// entry or estimate causes a NEW budget flag event (not shown again for
+// entries that don't newly cross the threshold).
+function renderBudgetAlert(containerId, jobInfo) {
+  const el = document.getElementById(containerId);
+  if (!el) return;
+  const wn = (ALERT_CONFIG && ALERT_CONFIG.workshopName) || GARAGE_NAME;
+  const msg = encodeURIComponent(
+    `[${wn} BUDGET ALERT] Vehicle *${jobInfo.reg}* has crossed the budget threshold. Estimate: ${CURRENCY}${jobInfo.reference.toFixed(2)}, Actual: ${CURRENCY}${jobInfo.actual.toFixed(2)}. This job is now pending Director approval in the Finance app.`
+  );
+  const num = ALERT_CONFIG && ALERT_CONFIG.seniorManagementWhatsApp ? ALERT_CONFIG.seniorManagementWhatsApp.replace(/[^0-9]/g,'') : '';
+  const intl = num.startsWith('0') ? DIAL_CODE+num.slice(1) : num;
+  const waLink = intl ? `https://wa.me/${intl}?text=${msg}` : '';
+  el.innerHTML = `<div class="alert-banner">
+    <div class="alert-banner-title">🚨 ${jobInfo.reg} just crossed the budget threshold — cost entry is now blocked pending Director approval</div>
+    ${waLink
+      ? `<a class="wa-alert-btn" href="${waLink}" target="_blank">Notify Senior Management</a>`
+      : `<span style="font-size:11px;color:var(--text3)">Add "Senior Management WhatsApp" to Config to enable one-tap alerts.</span>`}
+  </div>`;
+}
+
+async function submitEstimate() {
+  const reg = document.getElementById('estReg').value.trim();
+  const amount = document.getElementById('estAmount').value;
+  const statusEl = document.getElementById('estStatus');
+  if (!reg || !amount) { statusEl.className='form-status err'; statusEl.textContent='Enter a reg number and amount'; return; }
+  if (!ensureSheetUrl()) return;
+  statusEl.className='form-status'; statusEl.textContent='Saving...';
+  document.getElementById('estAlert') && (document.getElementById('estAlert').innerHTML = '');
+  try {
+    const url = `${SHEET_URL}?action=set_estimate&reg=${encodeURIComponent(reg)}&estimate=${encodeURIComponent(amount)}&name=${encodeURIComponent(FINANCE_PERSON.name)}&pin=${FINANCE_PERSON.pin}`;
+    const res  = await fetch(url);
+    const json = await res.json();
+    if (json.ok) {
+      statusEl.className='form-status ok'; statusEl.textContent = `✓ Estimate set for ${json.reg}`;
+      document.getElementById('estReg').value=''; document.getElementById('estAmount').value='';
+      if (json.budgetFlagged) renderBudgetAlert('estAlert', { reg: json.reg, actual: json.actual, reference: json.reference });
+      loadActiveJobs();
+    } else {
+      statusEl.className='form-status err'; statusEl.textContent = json.error || 'Failed to save';
+    }
+  } catch(e) {
+    statusEl.className='form-status err'; statusEl.textContent = 'Connection error — check the Apps Script 1 URL';
+  }
+}
+
+async function submitCostEntry() {
+  const reg = document.getElementById('ceReg').value.trim();
+  const category = document.getElementById('ceCategory').value;
+  const description = document.getElementById('ceDescription').value.trim();
+  const amount = document.getElementById('ceAmount').value;
+  const statusEl = document.getElementById('ceStatus');
+  if (!reg || !amount) { statusEl.className='form-status err'; statusEl.textContent='Enter a reg number and amount'; return; }
+  if (!ensureSheetUrl()) return;
+  statusEl.className='form-status'; statusEl.textContent='Saving...';
+  document.getElementById('ceAlert') && (document.getElementById('ceAlert').innerHTML = '');
+  try {
+    const url = `${SHEET_URL}?action=log_cost_entry&reg=${encodeURIComponent(reg)}&category=${encodeURIComponent(category)}&description=${encodeURIComponent(description)}&amount=${encodeURIComponent(amount)}&name=${encodeURIComponent(FINANCE_PERSON.name)}&pin=${FINANCE_PERSON.pin}`;
+    const res  = await fetch(url);
+    const json = await res.json();
+    if (json.ok) {
+      statusEl.className='form-status ok'; statusEl.textContent = `✓ Cost entry logged for ${json.reg}`;
+      document.getElementById('ceReg').value=''; document.getElementById('ceDescription').value=''; document.getElementById('ceAmount').value='';
+      if (json.budgetFlagged) renderBudgetAlert('ceAlert', { reg: json.reg, actual: json.actual, reference: json.reference });
+      loadActiveJobs();
+    } else {
+      statusEl.className='form-status err'; statusEl.textContent = json.error || 'Failed to save';
+    }
+  } catch(e) {
+    statusEl.className='form-status err'; statusEl.textContent = 'Connection error — check the Apps Script 1 URL';
+  }
+}
+
+
+// ── BILLING & REVENUE ────────────────────────────────────────────────────
+// Revenue = invoice amount (by invoice date) + rework amounts charged (by
+// rework date). Cost = logged cost entries (by entry date). Profit = revenue
+// minus cost for the chosen period. Per-job figures are all-time for the job.
+let _billing = null;
+let _billingPeriod = 'month';
+let _billingFilter = 'all';
+
+async function loadBilling() {
+  const el = document.getElementById('billingSummary');
+  try {
+    const res  = await fetch(`${DASH_URL}?action=finance_billing&name=${encodeURIComponent(FINANCE_PERSON.name)}&pin=${FINANCE_PERSON.pin}`);
+    const json = await res.json();
+    if (!json.ok) { el.innerHTML = `<div class="empty"><p>${json.error||'Could not load billing data'}</p></div>`; return; }
+    _billing = json.data;
+    syncBillingButtons();
+    renderBilling();
+  } catch(e) {
+    el.innerHTML = `<div class="empty"><p>Error: ${e.message}</p></div>`;
+  }
+}
+
+function syncBillingButtons() {
+  document.querySelectorAll('.bill-period-btn').forEach(b => {
+    const active = b.dataset.period === _billingPeriod;
+    b.style.background = active ? 'var(--gold)' : '#fff';
+    b.style.color = active ? '#fff' : 'var(--text)';
+    b.style.borderColor = active ? 'var(--gold)' : 'var(--border)';
+  });
+  document.querySelectorAll('.bill-filter-btn').forEach(b => {
+    const active = b.dataset.filter === _billingFilter;
+    b.style.background = active ? 'var(--gold)' : '#fff';
+    b.style.color = active ? '#fff' : 'var(--text)';
+    b.style.borderColor = active ? 'var(--gold)' : 'var(--border)';
+  });
+}
+function billingPeriod(p) { _billingPeriod = p; syncBillingButtons(); renderBilling(); }
+function billingFilter(f) { _billingFilter = f; syncBillingButtons(); renderBilling(); }
+
+const _n = v => Math.round((v||0) * 100) / 100;
+const _m = v => (v < 0 ? '-' : '') + Math.abs(v).toFixed(2);
+const _key = r => (r||'').toString().toUpperCase().replace(/\s+/g,'');
+
+function renderBilling() {
+  if (!_billing) return;
+  const P = _billingPeriod;
+  const { jobs, payments, costs, rework } = _billing;
+
+  // ── Period KPIs ──
+  const invoiced = _n(jobs.filter(j => j.hasInvoice && inReportPeriod(j.invoicedAt, P)).reduce((t,j) => t + j.invoiceAmount, 0));
+  const reworkRev = _n(rework.filter(r => inReportPeriod(r.date, P)).reduce((t,r) => t + r.charged, 0));
+  const revenue   = _n(invoiced + reworkRev);
+  const collected = _n(payments.filter(p => inReportPeriod(p.date, P)).reduce((t,p) => t + p.amount, 0));
+  const cost      = _n(costs.filter(c => inReportPeriod(c.date, P)).reduce((t,c) => t + c.amount, 0));
+  const profit    = _n(revenue - cost);
+  const margin    = revenue > 0 ? Math.round(profit / revenue * 100) : null;
+  // Outstanding is a running balance — not tied to the period
+  const outstanding = _n(jobs.reduce((t,j) => t + Math.max(0, _n(j.invoiceAmount - j.paid)), 0));
+  const reworkLoss  = _n(rework.filter(r => inReportPeriod(r.date, P)).reduce((t,r) => t + Math.min(0, r.impact), 0));
+
+  document.getElementById('billingSummary').innerHTML = `<div class="kpi-grid">
+    <div class="kpi"><div class="kpi-label">Revenue</div><div class="kpi-value">${revenue.toFixed(0)}</div></div>
+    <div class="kpi"><div class="kpi-label">Collected</div><div class="kpi-value">${collected.toFixed(0)}</div></div>
+    <div class="kpi ${outstanding>0?'red':''}"><div class="kpi-label">Outstanding (all jobs)</div><div class="kpi-value">${outstanding.toFixed(0)}</div></div>
+    <div class="kpi"><div class="kpi-label">Cost</div><div class="kpi-value">${cost.toFixed(0)}</div></div>
+    <div class="kpi ${profit<0?'red':'green'}"><div class="kpi-label">Profit</div><div class="kpi-value">${profit<0?'':'+'}${profit.toFixed(0)}</div></div>
+    <div class="kpi ${margin!==null && margin<0?'red':''}"><div class="kpi-label">Margin</div><div class="kpi-value">${margin===null?'—':margin+'%'}</div></div>
+    <div class="kpi ${reworkLoss<0?'red':''}"><div class="kpi-label">Rework loss</div><div class="kpi-value">${reworkLoss.toFixed(0)}</div></div>
+  </div>
+  <div style="font-size:11px;color:var(--text3)">Revenue counts invoices and rework charges by the date they were recorded; cost by the date it was logged. Outstanding is the running unpaid balance on all invoiced jobs.</div>`;
+
+  // ── Jobs table ──
+  const rows = jobs.filter(j => {
+    const active = (j.hasInvoice && inReportPeriod(j.invoicedAt, P))
+      || costs.some(c => _key(c.reg) === _key(j.reg) && inReportPeriod(c.date, P))
+      || payments.some(p => _key(p.reg) === _key(j.reg) && inReportPeriod(p.date, P))
+      || rework.some(r => _key(r.reg) === _key(j.reg) && inReportPeriod(r.date, P));
+    return active;
+  }).map(j => {
+    const revenueJ = _n(j.invoiceAmount + j.reworkCharged);
+    const balance  = _n(j.invoiceAmount - j.paid);
+    const profitJ  = _n(revenueJ - j.cost);
+    const marginJ  = revenueJ > 0 ? Math.round(profitJ / revenueJ * 100) : null;
+    let status = 'Not invoiced', cls = 'grey';
+    if (j.hasInvoice) {
+      if (balance <= 0.004) { status = balance < -0.004 ? 'Overpaid' : 'Paid'; cls = balance < -0.004 ? 'orange' : 'green'; }
+      else if (j.paid > 0) { status = 'Part paid'; cls = 'orange'; }
+      else { status = 'Unpaid'; cls = 'red'; }
+    }
+    return Object.assign({}, j, { revenueJ, balance, profitJ, marginJ, status, cls });
+  }).filter(j => {
+    if (_billingFilter === 'outstanding') return j.hasInvoice && j.balance > 0.004;
+    if (_billingFilter === 'loss')        return j.profitJ < 0 && (j.hasInvoice || j.cost > 0);
+    if (_billingFilter === 'noinvoice')   return !j.hasInvoice;
+    return true;
+  }).sort((a,b) => a.profitJ - b.profitJ);
+
+  const jobsEl = document.getElementById('billingJobs');
+  jobsEl.innerHTML = rows.length ? `<div class="tbl-wrap"><table>
+    <thead><tr><th>Reg #</th><th>Owner</th><th>Invoiced</th><th>Paid</th><th>Balance</th><th>Cost</th><th>Profit</th><th>Margin</th><th>Status</th></tr></thead>
+    <tbody>${rows.map(j => `<tr>
+      <td><strong>${j.reg}</strong>${j.invoiceRef ? `<div style="font-size:10px;color:var(--text3)">${j.invoiceRef}</div>` : ''}</td>
+      <td>${j.ownerName||'—'}</td>
+      <td>${j.hasInvoice ? _m(j.invoiceAmount) : '—'}${j.reworkCharged ? `<div style="font-size:10px;color:var(--text3)">+ ${_m(j.reworkCharged)} rework</div>` : ''}${j.previousAmount != null ? `<div style="font-size:10px;color:var(--orange)" title="Invoice amount was changed after first being set">was ${_m(j.previousAmount)}</div>` : ''}</td>
+      <td>${_m(j.paid)}</td>
+      <td>${j.hasInvoice ? _m(j.balance) : '—'}</td>
+      <td>${_m(j.cost)}</td>
+      <td><span class="pill ${j.profitJ<0?'red':(j.revenueJ>0?'green':'grey')}">${j.profitJ>0?'+':''}${_m(j.profitJ)}</span></td>
+      <td>${j.marginJ===null?'—':j.marginJ+'%'}</td>
+      <td><span class="pill ${j.cls}">${j.status}</span></td>
+    </tr>`).join('')}</tbody>
+  </table></div>` : '<div class="empty"><div class="empty-icon">💵</div><p>No jobs match this period and filter</p></div>';
+
+  // ── Rework table ──
+  const rwRows = rework.filter(r => inReportPeriod(r.date, P));
+  const rwEl = document.getElementById('billingRework');
+  const outcomeLabel = { full:'Charged in full', partial:'Partly charged', absorbed:'Absorbed' };
+  rwEl.innerHTML = rwRows.length ? `<div class="tbl-wrap"><table>
+    <thead><tr><th>Reg #</th><th>Owner</th><th>Date</th><th>Sections</th><th>Outcome</th><th>Charged</th><th>Rework cost</th><th>Impact</th></tr></thead>
+    <tbody>${rwRows.sort((a,b)=>b.date.localeCompare(a.date)).map(r => `<tr>
+      <td><strong>${r.reg}</strong></td>
+      <td>${r.ownerName||'—'}</td>
+      <td>${r.date||'—'}</td>
+      <td>${r.sections||'—'}</td>
+      <td>${r.outcome ? `<span class="pill ${r.outcome==='absorbed'?'red':(r.outcome==='partial'?'orange':'green')}">${outcomeLabel[r.outcome]||r.outcome}</span>` : '<span class="pill grey">Not set yet</span>'}</td>
+      <td>${_m(r.charged)}</td>
+      <td>${_m(r.reworkCost)}</td>
+      <td><span class="pill ${r.impact<0?'red':(r.impact>0?'green':'grey')}">${r.impact>0?'+':''}${_m(r.impact)}</span></td>
+    </tr>`).join('')}</tbody>
+  </table></div>
+  <div style="font-size:11px;color:var(--text3);margin-top:8px">Rework cost = cost entries logged on that vehicle from the day the rework was logged. Impact = amount charged minus that cost (negative = money lost).</div>`
+  : '<div class="empty"><div class="empty-icon">🔧</div><p>No rework jobs in this period</p></div>';
+}
+
+async function submitInvoice() {
+  const reg = document.getElementById('invReg').value.trim();
+  const amount = document.getElementById('invAmount').value;
+  const ref = document.getElementById('invRef').value.trim();
+  const statusEl = document.getElementById('invStatus');
+  if (!reg || amount === '') { statusEl.className='form-status err'; statusEl.textContent='Enter a reg number and an amount'; return; }
+  if (!ensureSheetUrl()) return;
+  const existing = _billing && _billing.jobs.find(j => _key(j.reg) === _key(reg) && j.hasInvoice);
+  if (existing && !confirm(`${reg.toUpperCase()} already has an invoice of ${existing.invoiceAmount.toFixed(2)}. Replace it with ${parseFloat(amount).toFixed(2)}? The old amount is kept in the record.`)) return;
+  statusEl.className='form-status'; statusEl.textContent='Saving...';
+  try {
+    const url = `${SHEET_URL}?action=set_invoice&reg=${encodeURIComponent(reg)}&amount=${encodeURIComponent(amount)}&ref=${encodeURIComponent(ref)}&name=${encodeURIComponent(FINANCE_PERSON.name)}&pin=${FINANCE_PERSON.pin}`;
+    const res  = await fetch(url);
+    const json = await res.json();
+    if (json.ok) {
+      statusEl.className='form-status ok';
+      statusEl.textContent = `✓ Invoice saved for ${json.reg} — balance ${json.balance.toFixed(2)}`;
+      document.getElementById('invReg').value=''; document.getElementById('invAmount').value=''; document.getElementById('invRef').value='';
+      loadBilling();
+    } else { statusEl.className='form-status err'; statusEl.textContent = json.error || 'Failed to save'; }
+  } catch(e) { statusEl.className='form-status err'; statusEl.textContent = 'Connection error — check the Apps Script 1 URL'; }
+}
+
+async function submitPayment() {
+  const reg = document.getElementById('payReg').value.trim();
+  const amount = document.getElementById('payAmount').value;
+  const method = document.getElementById('payMethod').value;
+  const reference = document.getElementById('payRef').value.trim();
+  const statusEl = document.getElementById('payStatus');
+  if (!reg || !amount) { statusEl.className='form-status err'; statusEl.textContent='Enter a reg number and an amount'; return; }
+  if (!ensureSheetUrl()) return;
+  statusEl.className='form-status'; statusEl.textContent='Saving...';
+  try {
+    const url = `${SHEET_URL}?action=log_payment&reg=${encodeURIComponent(reg)}&amount=${encodeURIComponent(amount)}&method=${encodeURIComponent(method)}&reference=${encodeURIComponent(reference)}&name=${encodeURIComponent(FINANCE_PERSON.name)}&pin=${FINANCE_PERSON.pin}`;
+    const res  = await fetch(url);
+    const json = await res.json();
+    if (json.ok) {
+      statusEl.className='form-status ok';
+      statusEl.textContent = json.hasInvoice
+        ? `✓ Payment logged for ${json.reg} — balance ${json.balance.toFixed(2)}${json.balance < 0 ? ' (overpaid)' : ''}`
+        : `✓ Payment logged for ${json.reg} (no invoice recorded yet — treated as a deposit)`;
+      document.getElementById('payReg').value=''; document.getElementById('payAmount').value=''; document.getElementById('payRef').value='';
+      loadBilling();
+    } else { statusEl.className='form-status err'; statusEl.textContent = json.error || 'Failed to save'; }
+  } catch(e) { statusEl.className='form-status err'; statusEl.textContent = 'Connection error — check the Apps Script 1 URL'; }
+}
+
+// ── NAV ──────────────────────────────────────────────────────────────────
+function sw(tab) {
+  const tabs=['active','costentry','approvals','reports','billing'];
+  document.querySelectorAll('.nav-tab').forEach((el,i)=>el.classList.toggle('active',tabs[i]===tab));
+  document.querySelectorAll('.panel').forEach(el=>el.classList.toggle('active',el.id==='panel-'+tab));
+  if (tab === 'active' && FINANCE_PERSON) loadActiveJobs();
+  if (tab === 'approvals' && FINANCE_PERSON) renderApprovals();
+  if (tab === 'reports' && FINANCE_PERSON) loadReports();
+  if (tab === 'billing' && FINANCE_PERSON) loadBilling();
+}
+</script>
+</body>
+</html>

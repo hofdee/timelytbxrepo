@@ -1,0 +1,1008 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>TTW Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600&family=Roboto:wght@400;500&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --blue:#1a73e8;--dark:#1A3C5E;--green:#1e8e3e;--orange:#e65100;--red:#d93025;
+  --yellow:#f29900;--text:#202124;--text2:#5f6368;--text3:#9aa0a6;
+  --border:#dadce0;--bg:#f1f3f4;--white:#fff;
+  --shadow:0 1px 3px rgba(60,64,67,.3),0 2px 6px rgba(60,64,67,.15);--r:10px;
+}
+body{font-family:'Roboto',sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+/* PIN */
+#pinScreen{position:fixed;inset:0;background:var(--dark);display:flex;align-items:center;justify-content:center;z-index:1000;flex-direction:column;gap:20px}
+.pin-logo{color:#fff;font-family:'Google Sans',sans-serif;font-size:24px;font-weight:600;text-align:center}
+.pin-sub{color:rgba(255,255,255,.6);font-size:13px}
+.pin-card{background:#fff;border-radius:16px;padding:28px 24px;width:300px;box-shadow:0 8px 32px rgba(0,0,0,.3)}
+.pin-dots{display:flex;justify-content:center;gap:14px;margin-bottom:20px}
+.pin-dot{width:14px;height:14px;border-radius:50%;background:#e0e0e0;transition:all .15s}
+.pin-dot.filled{background:var(--blue);transform:scale(1.1)}
+.pin-keypad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px}
+.pin-key{padding:14px 0;background:#f8f9fa;border:1px solid #e8eaed;border-radius:10px;font-size:20px;font-weight:500;color:var(--text);cursor:pointer;text-align:center;transition:all .1s;user-select:none}
+.pin-key:active{background:#e8f0fe;border-color:var(--blue);transform:scale(.96)}
+.pin-key.del{font-size:14px;color:var(--text2)}
+.pin-key.zero{grid-column:2}
+.pin-err{text-align:center;font-size:12px;color:var(--red);min-height:16px;margin-bottom:6px}
+/* App */
+#app{display:none}
+/* Topbar */
+.topbar{background:var(--dark);padding:0 24px;height:60px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+.tb-left{display:flex;align-items:center;gap:12px}
+.tb-logo{width:36px;height:36px;background:rgba(255,255,255,.15);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px}
+.tb-title{font-family:'Google Sans',sans-serif;font-size:16px;font-weight:500;color:#fff}
+.tb-sub{font-size:11px;color:rgba(255,255,255,.6);margin-top:1px}
+.tb-right{display:flex;align-items:center;gap:12px}
+.live-dot{width:8px;height:8px;border-radius:50%;background:#4caf50;animation:pulse-dot 2s infinite}
+@keyframes pulse-dot{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(.8)}}
+.last-refresh{font-size:11px;color:rgba(255,255,255,.6)}
+.refresh-btn{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);border-radius:6px;padding:6px 14px;color:#fff;font-size:12px;cursor:pointer;font-family:'Google Sans',sans-serif;transition:background .2s}
+.refresh-btn:hover{background:rgba(255,255,255,.22)}
+/* Nav */
+.nav{background:#fff;border-bottom:1px solid var(--border);display:flex;overflow-x:auto;position:sticky;top:60px;z-index:99}
+.nav::-webkit-scrollbar{display:none}
+.nav-tab{padding:14px 20px;font-size:13px;color:var(--text2);cursor:pointer;white-space:nowrap;border-bottom:3px solid transparent;font-family:'Google Sans',sans-serif;transition:all .2s}
+.nav-tab.active{color:var(--blue);border-bottom-color:var(--blue);font-weight:500}
+.nav-tab:hover:not(.active){color:var(--text);background:#f8f9fa}
+/* Content */
+.content{max-width:1280px;margin:0 auto;padding:24px}
+.panel{display:none}.panel.active{display:block}
+/* Cards */
+.card{background:#fff;border-radius:var(--r);box-shadow:var(--shadow);padding:20px;margin-bottom:16px}
+.card-title{font-family:'Google Sans',sans-serif;font-size:14px;font-weight:500;color:var(--text);margin-bottom:16px;display:flex;align-items:center;gap:8px}
+.card-title svg{width:16px;height:16px;stroke:var(--blue);fill:none;stroke-width:2}
+/* KPI grid */
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-bottom:20px}
+.kpi{background:#fff;border-radius:var(--r);box-shadow:var(--shadow);padding:18px 16px;border-top:3px solid var(--border);transition:box-shadow .2s}
+.kpi:hover{box-shadow:0 4px 12px rgba(60,64,67,.2)}
+.kpi.blue{border-top-color:var(--blue)}
+.kpi.green{border-top-color:var(--green)}
+.kpi.orange{border-top-color:var(--orange)}
+.kpi.red{border-top-color:var(--red)}
+.kpi.yellow{border-top-color:var(--yellow)}
+.kpi.dark{border-top-color:var(--dark)}
+.kpi-label{font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px}
+.kpi-value{font-size:32px;font-weight:500;font-family:'Google Sans',sans-serif;color:var(--text)}
+.kpi.blue .kpi-value{color:var(--blue)}
+.kpi.green .kpi-value{color:var(--green)}
+.kpi.orange .kpi-value{color:var(--orange)}
+.kpi.red .kpi-value{color:var(--red)}
+.kpi.yellow .kpi-value{color:var(--yellow)}
+.kpi.dark .kpi-value{color:var(--dark)}
+.kpi-sub{font-size:11px;color:var(--text3);margin-top:4px}
+/* Section label */
+.section-label{font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.6px;margin:20px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+/* Two-col layout */
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:768px){.two-col{grid-template-columns:1fr}}
+/* Bar chart */
+.bar-chart{display:flex;flex-direction:column;gap:10px}
+.bar-row{display:flex;align-items:center;gap:12px}
+.bar-label{font-size:12px;color:var(--text2);min-width:150px;text-align:right}
+.bar-track{flex:1;background:#f1f3f4;border-radius:6px;height:24px;overflow:hidden}
+.bar-fill{height:100%;border-radius:6px;background:var(--blue);display:flex;align-items:center;padding-left:8px;min-width:32px;transition:width .6s ease}
+.bar-val{font-size:11px;font-weight:600;color:#fff;white-space:nowrap}
+/* Pipeline */
+.pipeline-list{display:flex;flex-direction:column;gap:8px}
+.pipeline-item{background:#fff;border-radius:var(--r);box-shadow:var(--shadow);padding:14px 18px;display:flex;align-items:center;gap:14px;transition:box-shadow .2s;cursor:default}
+.pipeline-item:hover{box-shadow:0 4px 12px rgba(60,64,67,.2)}
+.pipeline-reg{font-weight:700;font-size:15px;color:var(--dark);min-width:90px;font-family:'Google Sans',sans-serif}
+.pipeline-owner{font-size:12px;color:var(--text2);min-width:130px}
+.pipeline-stage-wrap{flex:1}
+.pipeline-stage-name{font-size:13px;font-weight:500;color:var(--text)}
+.pipeline-stage-evt{font-size:11px;color:var(--text3);margin-top:2px}
+.pipeline-badges{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+/* Pills */
+.pill{display:inline-block;padding:3px 10px;border-radius:12px;font-size:11px;font-weight:500;white-space:nowrap}
+.pill.blue{background:#e8f0fe;color:var(--blue)}
+.pill.green{background:#e8f5e9;color:var(--green)}
+.pill.orange{background:#fff3e0;color:var(--orange)}
+.pill.red{background:#fce8e6;color:var(--red)}
+.pill.grey{background:#f1f3f4;color:var(--text2)}
+.pill.yellow{background:#fff8e1;color:#7b6c00}
+.pill.dark{background:#e8edf3;color:var(--dark)}
+/* Stage indicator dot */
+.stage-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}
+.stage-dot.reception,.stage-dot.handover{background:#9e9e9e}
+.stage-dot.sf{background:#ff9800}
+.stage-dot.pb{background:#f44336}
+.stage-dot.paint{background:#9c27b0}
+.stage-dot.polish{background:#2196f3}
+.stage-dot.detailing{background:#00bcd4}
+.stage-dot.mechanics{background:#795548}
+.stage-dot.road_test{background:#607d8b}
+.stage-dot.wash_repair,.stage-dot.wash_drivin{background:#03a9f4}
+.stage-dot.collection{background:#4caf50}
+/* Table */
+.tbl-wrap{overflow-x:auto}
+.tbl-wrap-scroll{max-height:360px;overflow-y:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{background:var(--dark);color:#fff;padding:10px 14px;text-align:left;font-weight:500;font-size:11px;white-space:nowrap;letter-spacing:.3px}
+td{padding:10px 14px;border-bottom:1px solid #f1f3f4;vertical-align:middle}
+tr:last-child td{border-bottom:none}
+tr:hover td{background:#fafafa}
+/* Search */
+.search-bar{display:flex;gap:10px;margin-bottom:16px}
+.search-input{flex:1;padding:10px 14px;border:1px solid var(--border);border-radius:var(--r);font-size:14px;outline:none;transition:border .2s}
+.search-input:focus{border-color:var(--blue)}
+.search-btn{background:var(--blue);color:#fff;border:none;border-radius:var(--r);padding:10px 22px;font-size:13px;cursor:pointer;font-family:'Google Sans',sans-serif;font-weight:500}
+/* Empty */
+.empty{text-align:center;padding:48px 24px;color:var(--text3)}
+.empty-icon{font-size:36px;margin-bottom:10px}
+.empty p{font-size:13px}
+/* Loading */
+.loading{text-align:center;padding:48px}
+.spinner{width:36px;height:36px;border:3px solid var(--border);border-top-color:var(--blue);border-radius:50%;animation:spin .7s linear infinite;margin:0 auto 14px}
+@keyframes spin{to{transform:rotate(360deg)}}
+/* On hold banner */
+.hold-row{background:#fff8e1;border-left:3px solid var(--yellow)}
+.hold-row:hover td{background:#fff3cd}
+/* Follow-up rows */
+.fu-due td{background:#fff9c4}
+.fu-overdue td{background:#fce8e6}
+.fu-sent td{background:#e8f5e9}
+/* Wa link */
+.wa-link{display:inline-flex;align-items:center;gap:5px;background:#25D366;color:#fff;padding:5px 12px;border-radius:8px;font-size:11px;font-weight:500;text-decoration:none;white-space:nowrap}
+/* Number change animation */
+@keyframes countUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.kpi-value{animation:countUp .3s ease}
+</style>
+</head>
+<body>
+
+<!-- PIN -->
+<div id="pinScreen">
+  <div class="pin-logo">🔧 Timely Toolbox Workshop</div>
+  <div class="pin-sub">Management Dashboard</div>
+  <div class="pin-card">
+    <div class="pin-dots">
+      <div class="pin-dot" id="dp0"></div><div class="pin-dot" id="dp1"></div>
+      <div class="pin-dot" id="dp2"></div><div class="pin-dot" id="dp3"></div>
+    </div>
+    <div class="pin-err" id="pinErr"></div>
+    <div class="pin-keypad">
+      <button class="pin-key" onclick="dp('1')">1</button><button class="pin-key" onclick="dp('2')">2</button><button class="pin-key" onclick="dp('3')">3</button>
+      <button class="pin-key" onclick="dp('4')">4</button><button class="pin-key" onclick="dp('5')">5</button><button class="pin-key" onclick="dp('6')">6</button>
+      <button class="pin-key" onclick="dp('7')">7</button><button class="pin-key" onclick="dp('8')">8</button><button class="pin-key" onclick="dp('9')">9</button>
+      <button class="pin-key zero" onclick="dp('0')">0</button><button class="pin-key del" onclick="dpDel()">⌫</button>
+    </div>
+    <p style="font-size:11px;color:#9aa0a6;text-align:center">PIN set in Google Sheet → Config tab</p>
+  </div>
+</div>
+
+<!-- APP -->
+<div id="app">
+  <div class="topbar">
+    <div class="tb-left">
+      <div class="tb-logo">🔧</div>
+      <div><div class="tb-title" id="tbTitle">Timely Toolbox Workshop</div><div class="tb-sub">Management Dashboard</div></div>
+    </div>
+    <div class="tb-right">
+      <div class="live-dot" title="Live data"></div>
+      <span class="last-refresh" id="lastRefresh">Loading...</span>
+      <button class="refresh-btn" onclick="loadAll()">↻ Refresh</button>
+    </div>
+  </div>
+
+  <div class="nav">
+    <div class="nav-tab active" onclick="sw('overview')">Overview</div>
+    <div class="nav-tab" onclick="sw('pipeline')">Live Pipeline</div>
+    <div class="nav-tab" onclick="sw('trends')">Trends</div>
+    <div class="nav-tab" onclick="sw('rework')">Rework</div>
+    <div class="nav-tab" onclick="sw('followups')">Follow-ups</div>
+    <div class="nav-tab" onclick="sw('custodian')">Custodian Performance</div>
+    <div class="nav-tab" onclick="sw('attendance')">Attendance</div>
+    <div class="nav-tab" onclick="sw('search')">Vehicle Search</div>
+  </div>
+
+  <div class="content">
+
+    <!-- OVERVIEW -->
+    <div class="panel active" id="panel-overview">
+      <div class="loading" id="ovLoading"><div class="spinner"></div>Loading today's data...</div>
+      <div id="ovContent" style="display:none">
+        <div class="section-label">Today at a glance — <span id="todayDateLabel"></span></div>
+        <div class="kpi-grid" id="kpiGrid"></div>
+        <div id="unverifiedBanner" style="margin-bottom:16px"></div>
+        <div id="absentToday" style="margin-bottom:16px"></div>
+        <div class="two-col">
+          <div class="card">
+            <div class="card-title"><svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>Section breakdown</div>
+            <div class="bar-chart" id="sectionBars"></div>
+          </div>
+          <div class="card">
+            <div class="card-title"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>On hold now</div>
+            <div id="onHoldList"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PIPELINE -->
+    <div class="panel" id="panel-pipeline">
+      <div class="card">
+        <div class="card-title"><svg viewBox="0 0 24 24"><path d="M5 17H3a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v9a2 2 0 01-2 2h-3"/><circle cx="7.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>All vehicles currently in workshop</div>
+        <div id="pipelineContent"><div class="loading"><div class="spinner"></div>Loading...</div></div>
+      </div>
+    </div>
+
+    <!-- TRENDS -->
+    <div class="panel" id="panel-trends">
+      <div class="section-label">30-day performance</div>
+      <div class="kpi-grid" id="trendsKpis"></div>
+      <div class="card">
+        <div class="card-title"><svg viewBox="0 0 24 24"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>Daily totals — last 30 days</div>
+        <div class="tbl-wrap">
+          <table>
+            <thead id="trendsHead"></thead>
+            <tbody id="trendsTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- REWORK -->
+    <div class="panel" id="panel-rework">
+      <div class="section-label">Rework & quality tracker</div>
+      <div class="kpi-grid" id="reworkKpis"></div>
+      <div class="two-col">
+        <div class="card">
+          <div class="card-title"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>All rework vehicles</div>
+          <div class="tbl-wrap">
+            <table><thead><tr><th>Date</th><th>Reg #</th><th>Owner</th><th>Complaint</th><th>Responsible</th><th>Stage</th><th>Billing</th></tr></thead>
+            <tbody id="reworkTbody"></tbody></table>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title"><svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>Rework by section</div>
+          <div class="bar-chart" id="reworkBars"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- FOLLOW-UPS -->
+    <div class="panel" id="panel-followups">
+      <div class="section-label" style="display:flex;align-items:center;justify-content:space-between">
+        <span>Customer satisfaction surveys</span>
+        <button onclick="cleanDuplicates()" style="font-size:11px;padding:4px 10px;background:#fce8e6;color:var(--red);border:1px solid #f5c6c6;border-radius:6px;cursor:pointer">Remove duplicate entries</button>
+      </div>
+      <div class="kpi-grid" id="fuKpis"></div>
+      <div class="card">
+        <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap">
+          <button onclick="fuFilter('all')"    style="padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">All</button>
+          <button onclick="fuFilter('due')"    style="padding:6px 14px;border-radius:8px;border:none;background:#fff9c4;color:#7b6c00;cursor:pointer;font-size:12px;font-weight:500">Due Today</button>
+          <button onclick="fuFilter('overdue')"style="padding:6px 14px;border-radius:8px;border:none;background:#fce8e6;color:var(--red);cursor:pointer;font-size:12px;font-weight:500">Overdue</button>
+          <button onclick="fuFilter('upcoming')"style="padding:6px 14px;border-radius:8px;border:none;background:var(--blue-light,#e8f0fe);color:var(--blue);cursor:pointer;font-size:12px;font-weight:500">Upcoming</button>
+          <button onclick="fuFilter('sent')"   style="padding:6px 14px;border-radius:8px;border:none;background:#e8f5e9;color:var(--green);cursor:pointer;font-size:12px;font-weight:500">Sent</button>
+        </div>
+        <div class="tbl-wrap">
+          <table><thead><tr><th>Reg #</th><th>Owner</th><th>Phone</th><th>Collected</th><th>Survey Due</th><th>Status</th><th>Action</th></tr></thead>
+          <tbody id="fuTbody"></tbody></table>
+        </div>
+      </div>
+    </div>
+
+    <!-- CUSTODIAN PERFORMANCE -->
+    <div class="panel" id="panel-custodian">
+      <div class="card">
+        <div class="card-title"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 10-16 0"/></svg>Custodian performance — estimate vs actual by section</div>
+        <p style="font-size:11px;color:var(--text3);margin-bottom:12px">Based on each section's chargehand sign-off. Sections not yet signed off aren't counted. Duration doesn't currently subtract time spent on hold.</p>
+        <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap">
+          <button class="cust-period-btn" data-period="day"   onclick="custPeriod('day')"   style="padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">Today</button>
+          <button class="cust-period-btn" data-period="week"  onclick="custPeriod('week')"  style="padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">This Week</button>
+          <button class="cust-period-btn" data-period="month" onclick="custPeriod('month')" style="padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">This Month</button>
+          <button class="cust-period-btn" data-period="all"   onclick="custPeriod('all')"   style="padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">All Time</button>
+        </div>
+        <div id="custodianContent"><div class="loading"><div class="spinner"></div>Loading...</div></div>
+      </div>
+    </div>
+
+    <!-- ATTENDANCE -->
+    <div class="panel" id="panel-attendance">
+      <div class="card">
+        <div class="card-title"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>Staff attendance &amp; availability</div>
+        <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap">
+          <button class="att-period-btn" data-period="day"   onclick="attPeriod('day')"   style="padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">Today</button>
+          <button class="att-period-btn" data-period="week"  onclick="attPeriod('week')"  style="padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">This Week</button>
+          <button class="att-period-btn" data-period="month" onclick="attPeriod('month')" style="padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">This Month</button>
+          <button class="att-period-btn" data-period="all"   onclick="attPeriod('all')"   style="padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">All Time</button>
+        </div>
+        <div id="attendanceContent"><div class="loading"><div class="spinner"></div>Loading...</div></div>
+      </div>
+    </div>
+
+    <!-- SEARCH -->
+    <div class="panel" id="panel-search">
+      <div class="card">
+        <div class="card-title"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>Search vehicle history by registration</div>
+        <div class="search-bar">
+          <input class="search-input" type="text" id="searchReg" placeholder="Enter reg number e.g. ABC 1234" onkeydown="if(event.key==='Enter')doSearch()">
+          <button class="search-btn" onclick="doSearch()">Search</button>
+        </div>
+        <div id="searchResult"></div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+// Format ISO date string to "28 Aug 2026"
+function fmtDateDash(val) {
+  if (!val) return '—';
+  const s = val.toString().substring(0,10);
+  if (!s.match(/^\d{4}-\d{2}-\d{2}$/)) return val;
+  const d = new Date(s + 'T12:00:00');
+  return d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
+}
+
+// Stage names, job types, colours and sections come from the Config sheet
+// (Stages / Job Types) — see applyGarage(). Fallback = built-in defaults.
+const STAGE_LABELS_DASH = {};
+const JT_LABELS = {};
+let STAGE_COLORS = {};
+let SECTIONS = [];
+let CURRENCY = '$';
+const GARAGE_CFG_KEY = 'ttw_garageCfg';
+const FALLBACK_GARAGE = {"settings":{"name":"Timely Toolbox Workshop","currency":"$","dialCode":"263","workStart":8,"workEnd":17,"workDays":[1,2,3,4,5,6],"seniorRole":"Senior Chargehand"},"stages":[{"id":"reception","label":"Reception","short":"REC","section":"","code":"","department":"","chargehand":"","signoffs":["Customer Service","Security Officer"],"color":"#9e9e9e","customerMsg":"Hello {customer}, this is {workshop}. We confirm receipt of your vehicle *{reg}* on {date}. Your vehicle is now in our care, work will commence shortly and we will keep you posted. Thank you for doing business with us.","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Reception — vehicle received | Job: {job} | Date: {date}"},{"id":"handover","label":"Workshop Handover","short":"HND","section":"","code":"","department":"","chargehand":"Senior Chargehand","signoffs":["Workshop Foreman","Customer Service","Security Officer","Senior Chargehand"],"color":"#607d8b","customerMsg":"","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Workshop Handover — vehicle handed to workshop team | Job: {job} | Date: {date}"},{"id":"sf","label":"Stripping & Fitting","short":"S&F","section":"Stripping & Fitting","code":"SF","department":"Stripping & Fitting","chargehand":"Chargehand – Stripping & Fitting","signoffs":["Workshop Foreman","Quality Controller","Chargehand – Stripping & Fitting"],"color":"#ff9800","customerMsg":"","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Stripping & Fitting — complete | Job: {job} | Date: {date}"},{"id":"pb","label":"Panel Beating","short":"PB","section":"Panel Beating","code":"PB","department":"Panel Beating","chargehand":"Chargehand – Panel Beating","signoffs":["Workshop Foreman","Quality Controller","Chargehand – Panel Beating"],"color":"#f44336","customerMsg":"Hello {customer}, an update on your vehicle *{reg}* at {workshop}: Panel Beating has been completed. Your vehicle is progressing well. We will keep you updated. Thank you for your patience.","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Panel Beating — complete | Job: {job} | Date: {date}"},{"id":"paint","label":"Preparation & Painting","short":"PNT","section":"Prep & Painting","code":"PnP","department":"Preparation & Painting","chargehand":"Chargehand – Preparation & Painting","signoffs":["Workshop Foreman","Quality Controller","Chargehand – Preparation & Painting"],"color":"#9c27b0","customerMsg":"Hello {customer}, an update on your vehicle *{reg}* at {workshop}: Preparation & Painting has been completed. Your vehicle is looking great! We will notify you as it progresses. Thank you.","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Preparation & Painting — complete | Job: {job} | Date: {date}"},{"id":"polish","label":"Polishing & Buffing","short":"POL","section":"Polishing & Buffing","code":"PoB","department":"Polishing & Buffing","chargehand":"Chargehand – Polishing & Buffing","signoffs":["Workshop Foreman","Quality Controller","Chargehand – Polishing & Buffing"],"color":"#2196f3","customerMsg":"Hello {customer}, great news on your vehicle *{reg}* at {workshop}: Polishing & Buffing is done. Your vehicle is nearing completion. Please ensure payment is arranged as per our terms & conditions prior to collection. Thank you.","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Polishing & Buffing — complete | Job: {job} | Date: {date}"},{"id":"detailing","label":"Detailing","short":"DET","section":"Detailing","code":"Det","department":"Detailing","chargehand":"Chargehand – Detailing","signoffs":["Workshop Foreman","Quality Controller","Chargehand – Detailing","Customer Service"],"color":"#00bcd4","customerMsg":"Hello {customer}, your vehicle *{reg}* at {workshop} has completed Detailing and is almost ready for collection. Kindly ensure payment is arranged as per our terms and conditions prior to collection. Thank you for doing business with us.","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Detailing — complete | Job: {job} | Date: {date}"},{"id":"mechanics","label":"Mechanics","short":"MEC","section":"Mechanics","code":"Mech","department":"Mechanics","chargehand":"Chargehand – Mechanics","signoffs":["Workshop Foreman","Quality Controller","Chargehand – Mechanics"],"color":"#795548","customerMsg":"Hello {customer}, your vehicle *{reg}* at {workshop} is now fully serviced and ready for collection. Kindly arrange full settlement of the bill with our Finance Team upon arrival and collect the vehicle from the Customer Service Reception. Thank you for doing business with us.","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Mechanics — complete | Job: {job} | Date: {date}"},{"id":"road_test","label":"Road Test","short":"RTT","section":"Mechanics","code":"Mech","department":"Mechanics","chargehand":"Chargehand – Mechanics","signoffs":["Workshop Foreman","Quality Controller","Chargehand – Mechanics"],"color":"#607d8b","customerMsg":"","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Road Test — completed and passed | Job: {job} | Date: {date}"},{"id":"wash_repair","label":"Car Wash – Workshop Repairer","short":"CWR","section":"Car Wash – Workshop","code":"CWR","department":"Car Wash","chargehand":"Chargehand – Car Wash","signoffs":["Workshop Foreman","Customer Service","Security Officer","Chargehand – Car Wash"],"color":"#03a9f4","customerMsg":"Hello {customer}, your vehicle *{reg}* at {workshop} is now fully complete and ready for collection. Please ensure full payment is settled upon arrival. We look forward to seeing you. Thank you for choosing {workshop}!","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Car Wash (Workshop Repairer) — SERVICE COMPLETE, ready for collection | Job: {job} | Date: {date}"},{"id":"wash_drivin","label":"Car Wash – Drive-in","short":"CWD","section":"Car Wash – Drive-in","code":"CWD","department":"Car Wash","chargehand":"Chargehand – Car Wash","signoffs":["Workshop Foreman","Customer Service","Security Officer","Chargehand – Car Wash"],"color":"#29b6f6","customerMsg":"Hello {customer}, your vehicle *{reg}* has been washed and is ready for collection at {workshop}. Thank you for choosing us!","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Car Wash (Drive-in) — complete, vehicle ready | Job: {job} | Date: {date}"},{"id":"collection","label":"Collection Bay","short":"COL","section":"","code":"","department":"","chargehand":"","signoffs":[],"color":"#4caf50","customerMsg":"","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Collection Bay — vehicle collected by owner | Job: {job} | Date: {date}"}],"jobTypes":[{"id":"full_pb","name":"Full Panel Beat & Respray","stages":["reception","handover","sf","pb","paint","polish","detailing","wash_repair","collection"],"rework":false,"custom":false},{"id":"respray","name":"Respray Only (no Panel Beat)","stages":["reception","handover","sf","paint","polish","detailing","wash_repair","collection"],"rework":false,"custom":false},{"id":"accident","name":"Accident Damage (Full)","stages":["reception","handover","sf","pb","paint","polish","detailing","mechanics","road_test","wash_repair","collection"],"rework":false,"custom":false},{"id":"mech","name":"Mechanical Only","stages":["reception","handover","mechanics","road_test","wash_repair","collection"],"rework":false,"custom":false},{"id":"detail","name":"Detailing & Wash","stages":["reception","handover","detailing","wash_repair","collection"],"rework":false,"custom":false},{"id":"drivin","name":"Drive-in Car Wash","stages":["reception","wash_drivin","collection"],"rework":false,"custom":false},{"id":"rework","name":"Rework (Customer Complaint)","stages":["reception","handover","sf","pb","paint","polish","detailing","wash_repair","collection"],"rework":true,"custom":false},{"id":"custom","name":"Custom","stages":[],"rework":false,"custom":true}],"sections":[{"key":"stripping_fitting","label":"Stripping & Fitting","code":"SF","stages":["sf"]},{"key":"panel_beating","label":"Panel Beating","code":"PB","stages":["pb"]},{"key":"prep_painting","label":"Prep & Painting","code":"PnP","stages":["paint"]},{"key":"polishing_buffing","label":"Polishing & Buffing","code":"PoB","stages":["polish"]},{"key":"detailing","label":"Detailing","code":"Det","stages":["detailing"]},{"key":"mechanics","label":"Mechanics","code":"Mech","stages":["mechanics","road_test"]},{"key":"car_wash_workshop","label":"Car Wash – Workshop","code":"CWR","stages":["wash_repair"]},{"key":"car_wash_drive_in","label":"Car Wash – Drive-in","code":"CWD","stages":["wash_drivin"]}],"departments":[{"name":"Stripping & Fitting","stages":["sf"]},{"name":"Panel Beating","stages":["pb"]},{"name":"Preparation & Painting","stages":["paint"]},{"name":"Polishing & Buffing","stages":["polish"]},{"name":"Detailing","stages":["detailing"]},{"name":"Mechanics","stages":["mechanics","road_test"]},{"name":"Car Wash","stages":["wash_repair","wash_drivin"]}],"source":"defaults"};
+
+function applyGarage(g) {
+  const st = g.settings || {};
+  const name = st.name || 'Workshop';
+  CURRENCY = st.currency || '$';
+  document.title = name + ' — Dashboard';
+  const pl = document.querySelector('.pin-logo'); if (pl) pl.textContent = '🔧 ' + name;
+  const tb = document.getElementById('tbTitle'); if (tb) tb.textContent = name;
+  Object.keys(STAGE_LABELS_DASH).forEach(k => delete STAGE_LABELS_DASH[k]);
+  Object.keys(JT_LABELS).forEach(k => delete JT_LABELS[k]);
+  STAGE_COLORS = {};
+  const palette = ['#9e9e9e','#607d8b','#ff9800','#f44336','#9c27b0','#2196f3','#00bcd4','#795548','#03a9f4','#4caf50','#e91e63','#8bc34a'];
+  let css = '';
+  g.stages.forEach((x, i) => {
+    STAGE_LABELS_DASH[x.id] = x.label;
+    STAGE_COLORS[x.id] = x.color || palette[i % palette.length];
+    css += `.stage-dot.${x.id.replace(/[^a-zA-Z0-9_-]/g,'')}{background:${STAGE_COLORS[x.id]}}`;
+  });
+  (g.jobTypes || []).forEach(j => { JT_LABELS[j.id] = j.name; });
+  SECTIONS = g.sections || [];
+  let el = document.getElementById('stageColorStyle');
+  if (!el) { el = document.createElement('style'); el.id = 'stageColorStyle'; document.head.appendChild(el); }
+  el.textContent = css;
+  // Trends table: one column per section
+  const th = document.getElementById('trendsHead');
+  if (th) th.innerHTML = '<tr><th>Date</th><th>Staff</th><th>Total</th><th>New Jobs</th><th>Rework</th><th>Completed</th><th>On Hold</th>' +
+    SECTIONS.map(x => `<th>${x.label}</th>`).join('') + '</tr>';
+}
+function loadGarageCfg() {
+  try { const c = JSON.parse(localStorage.getItem(GARAGE_CFG_KEY) || 'null'); if (c && c.stages && c.stages.length) return c; } catch(e) {}
+  return FALLBACK_GARAGE;
+}
+async function fetchGarage() {
+  if (!DASH_URL) return;
+  try {
+    const res = await fetch(`${DASH_URL}?action=garage_config`); const json = await res.json();
+    if (!json.ok || !json.data || !json.data.stages || !json.data.stages.length) return;
+    const fresh = JSON.stringify(json.data);
+    if (fresh === localStorage.getItem(GARAGE_CFG_KEY)) return;
+    localStorage.setItem(GARAGE_CFG_KEY, fresh);
+    applyGarage(json.data);
+    if (_data) { try { renderAll && renderAll(); } catch(e) {} }
+  } catch(e) {}
+}
+
+let DASH_URL = localStorage.getItem('ttw_dashUrl') || '';
+let DASH_PIN = '';
+let _data    = null;
+let _fuFilter = 'all';
+applyGarage(loadGarageCfg());
+fetchGarage();
+
+// ── PIN ──────────────────────────────────────────────────────────────
+let _pin = '';
+function dp(d) {
+  if (_pin.length >= 4) return;
+  _pin += d; updDots();
+  if (_pin.length === 4) setTimeout(verifyPin, 80);
+}
+function dpDel() { _pin = _pin.slice(0,-1); updDots(); document.getElementById('pinErr').textContent=''; }
+function updDots() {
+  for(let i=0;i<4;i++){
+    const el=document.getElementById('dp'+i);
+    if(el) el.className='pin-dot'+(_pin.length>i?' filled':'');
+  }
+}
+async function verifyPin() {
+  if (!DASH_URL) {
+    const url = prompt('Paste your Apps Script 2 (Dashboard) URL:');
+    if (!url) { _pin=''; updDots(); return; }
+    DASH_URL = url.trim(); localStorage.setItem('ttw_dashUrl', DASH_URL);
+  }
+  try {
+    const res  = await fetch(`${DASH_URL}?action=verify&pin=${_pin}`);
+    const json = await res.json();
+    if (json.ok) {
+      DASH_PIN = _pin;
+      fetchGarage();
+      document.getElementById('pinScreen').style.display = 'none';
+      document.getElementById('app').style.display = 'block';
+      loadAll();
+    } else {
+      document.getElementById('pinErr').textContent = 'Incorrect PIN — try again';
+      _pin=''; updDots();
+    }
+  } catch(e) {
+    document.getElementById('pinErr').textContent = 'Cannot reach server — check URL';
+    _pin=''; updDots();
+  }
+}
+
+// ── API ──────────────────────────────────────────────────────────────
+async function api(action, extra='') {
+  const res  = await fetch(`${DASH_URL}?action=${action}&pin=${DASH_PIN}${extra}`);
+  const json = await res.json();
+  if (!json.ok) throw new Error(json.error || 'API error');
+  return json.data;
+}
+
+async function loadAll() {
+  try {
+    document.getElementById('lastRefresh').textContent = 'Refreshing...';
+    _data = await api('all');
+    const t = new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+    document.getElementById('lastRefresh').textContent = 'Updated ' + t;
+    if (_data?.config?.['Workshop Name']) {
+      document.getElementById('tbTitle').textContent = _data.config['Workshop Name'];
+      document.title = _data.config['Workshop Name'] + ' Dashboard';
+    }
+    renderAll();
+  } catch(e) {
+    document.getElementById('lastRefresh').textContent = 'Error — ' + e.message;
+    console.error('loadAll error:', e);
+  }
+}
+
+function renderAll() {
+  renderOverview();
+  renderPipeline();
+  renderTrends();
+  renderRework();
+  renderFollowUps();
+}
+
+// ── OVERVIEW ─────────────────────────────────────────────────────────
+function renderOverview() {
+  const t = _data?.today;
+  document.getElementById('ovLoading').style.display  = 'none';
+  document.getElementById('ovContent').style.display  = 'block';
+
+  // Date label
+  const dateLabel = t?.['Date'] || new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  document.getElementById('todayDateLabel').textContent = dateLabel;
+
+  // Offline sign-offs that failed the server check (last 7 days)
+  const ub = document.getElementById('unverifiedBanner');
+  const uv = _data?.unverified || [];
+  if (ub) ub.innerHTML = uv.length ? `<div style="background:#fce8e6;border:1px solid #f5c6c6;border-radius:10px;padding:12px 14px">
+      <div style="font-weight:600;color:#c0392b;font-size:13px;margin-bottom:6px">⚠ ${uv.length} unverified sign-off${uv.length>1?'s':''} — please review</div>
+      ${uv.slice(0,8).map(u => `<div style="font-size:12px;color:#5f6368;padding:2px 0"><strong>${u.reg}</strong> · ${u.stage} · ${u.role} · signed by ${u.name} (${u.day} ${u.time})</div>`).join('')}
+      ${uv.length>8?`<div style="font-size:11px;color:#9aa0a6;margin-top:4px">+ ${uv.length-8} more</div>`:''}
+    </div>` : '';
+
+  // KPIs
+  const comp = _data?.compliment;
+  const staffValue = comp?.total ? `${comp.present}/${comp.total}` : (t?.['Staff']||'—');
+  const staffSub   = comp?.total ? `${comp.percent}% present today` : 'compliment';
+  const kpis = [
+    { label:'Total Vehicles', value:t?.['Total Vehicles']||0, sub:'in workshop today', cls:'dark' },
+    { label:'New Jobs',       value:t?.['New Jobs']||0,       sub:'genuine new work',  cls:'blue' },
+    { label:'Rework',         value:t?.['Rework']||0,         sub:'complaints',        cls:'red' },
+    { label:'Completed',      value:t?.['Completed']||0,      sub:'done today',        cls:'green' },
+    { label:'On Hold',        value:t?.['On Hold']||0,        sub:'awaiting spares',   cls:'yellow' },
+    { label:'Staff',          value:staffValue,               sub:staffSub,            cls: comp?.absentNames?.length ? 'yellow' : 'dark' },
+  ];
+  document.getElementById('kpiGrid').innerHTML = kpis.map(k=>`
+    <div class="kpi ${k.cls}">
+      <div class="kpi-label">${k.label}</div>
+      <div class="kpi-value">${k.value}</div>
+      <div class="kpi-sub">${k.sub}</div>
+    </div>`).join('');
+
+  const absentEl = document.getElementById('absentToday');
+  if (comp?.absentNames?.length) {
+    absentEl.innerHTML = `<div class="card" style="padding:12px 16px;margin-bottom:0">
+      <div style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">Absent today</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px">
+        ${comp.absentNames.map(n => `<span class="pill yellow">${n}</span>`).join('')}
+      </div>
+    </div>`;
+  } else {
+    absentEl.innerHTML = '';
+  }
+
+  // Section bars
+  // One bar per section from the Stages sheet
+  const sections = SECTIONS.map(x => [x.label, t?.[x.label]||0, x.stages[0]]);
+  const maxV = Math.max(...sections.map(s=>s[1]), 1);
+  document.getElementById('sectionBars').innerHTML = sections.map(([label,val,stage])=>`
+    <div class="bar-row">
+      <div class="bar-label">${label}</div>
+      <div class="bar-track">
+        <div class="bar-fill stage-dot-bg-${stage}" style="width:${Math.max(Math.round(val/maxV*100),val>0?8:0)}%;background:${stageColor(stage)}">
+          <span class="bar-val">${val}</span>
+        </div>
+      </div>
+    </div>`).join('');
+
+  // On hold list
+  const onHold = (_data?.pipeline||[]).filter(v=>v.onHold);
+  document.getElementById('onHoldList').innerHTML = onHold.length
+    ? onHold.map(v=>`
+        <div style="padding:10px 0;border-bottom:1px solid #f1f3f4">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <div>
+              <strong style="font-size:13px;cursor:pointer;color:var(--blue)" onclick="doSearch('${v.reg||''}')">${v.reg}</strong>
+              <span style="font-size:12px;color:var(--text2);margin-left:8px">${v.ownerName||'—'}</span>
+            </div>
+            <span class="pill yellow">⏸ On Hold</span>
+          </div>
+          <div style="font-size:11px;color:var(--text3);margin-top:3px">${stageLabel(v.currentStage)} · Est: ${v.holdEstimate||'TBC'}</div>
+        </div>`).join('')
+    : '<div class="empty" style="padding:20px"><div class="empty-icon">✅</div><p>No vehicles on hold</p></div>';
+}
+
+function stageColor(id) { return STAGE_COLORS[id] || '#1a73e8'; }
+function stageLabel(id) { return STAGE_LABELS_DASH[id]||id||'—'; }
+function jtLabel(id) { return JT_LABELS[id]||id||'—'; }
+
+// ── PIPELINE ──────────────────────────────────────────────────────────
+function renderPipeline() {
+  const vehicles = _data?.pipeline || [];
+  const el = document.getElementById('pipelineContent');
+  if (!vehicles.length) {
+    el.innerHTML = '<div class="empty"><div class="empty-icon">🚗</div><p>No vehicles in pipeline — sync the form to see live data</p></div>';
+    return;
+  }
+  // Sort: on-hold first, then by stage
+  const sorted = [...vehicles].sort((a,b) => {
+    if (a.onHold && !b.onHold) return -1;
+    if (!a.onHold && b.onHold) return 1;
+    return (a.currentStage||'').localeCompare(b.currentStage||'');
+  });
+  el.innerHTML = `<div class="pipeline-list">${sorted.map(v=>`
+    <div class="pipeline-item">
+      <div class="stage-dot ${v.currentStage||''}"></div>
+      <div class="pipeline-reg" style="cursor:pointer" onclick="doSearch('${v.reg||''}')">${v.reg||'—'}</div>
+      <div class="pipeline-owner">${v.ownerName||'—'}</div>
+      <div class="pipeline-stage-wrap">
+        <div class="pipeline-stage-name">${stageLabel(v.currentStage)}</div>
+        <div class="pipeline-stage-evt">${v.lastEvent||''} ${v.lastEventDay?'· '+v.lastEventDay:''} ${v.lastEventTime?'@ '+v.lastEventTime:''}</div>
+      </div>
+      <div class="pipeline-badges">
+        ${v.onHold ? '<span class="pill yellow">⏸ On Hold</span>' : ''}
+        ${v.isRework ? '<span class="pill red">REWORK</span>' : ''}
+        <span class="pill grey">${jtLabel(v.jobType)}</span>
+      </div>
+    </div>`).join('')}</div>`;
+}
+
+// ── TRENDS ───────────────────────────────────────────────────────────
+function renderTrends() {
+  const rows = _data?.trends || [];
+  const totalV = rows.reduce((s,r)=>s+(+r['Total Vehicles']||0),0);
+  const totalC = rows.reduce((s,r)=>s+(+r['Completed']||0),0);
+  const totalR = rows.reduce((s,r)=>s+(+r['Rework']||0),0);
+  const avg    = rows.length ? Math.round(totalV/rows.length*10)/10 : 0;
+
+  document.getElementById('trendsKpis').innerHTML = [
+    {label:'Total Vehicles (30d)',  value:totalV, cls:'dark'},
+    {label:'Completed (30d)',        value:totalC, cls:'green'},
+    {label:'Rework (30d)',           value:totalR, cls:'red'},
+    {label:'Avg Vehicles / Day',     value:avg,    cls:'blue'},
+  ].map(k=>`<div class="kpi ${k.cls}"><div class="kpi-label">${k.label}</div><div class="kpi-value">${k.value}</div></div>`).join('');
+
+  document.getElementById('trendsTbody').innerHTML = rows.length
+    ? rows.slice().reverse().map(r=>`<tr>
+        <td>${fmtDateDash(r['Date'])}</td>
+        <td>${r['Staff']||'—'}</td>
+        <td><strong>${r['Total Vehicles']||0}</strong></td>
+        <td>${r['New Jobs']||0}</td>
+        <td>${+r['Rework']>0?`<span class="pill red">${r['Rework']}</span>`:'0'}</td>
+        <td>${+r['Completed']>0?`<span class="pill green">${r['Completed']}</span>`:r['Completed']||0}</td>
+        <td>${+r['On Hold']>0?`<span class="pill yellow">${r['On Hold']}</span>`:'0'}</td>
+        ${SECTIONS.map(x => `<td>${r[x.label]||0}</td>`).join('')}
+      </tr>`).join('')
+    : `<tr><td colspan="${7+SECTIONS.length}" style="text-align:center;color:var(--text3);padding:24px">No trend data yet — sync the form daily to build up history</td></tr>`;
+}
+
+// ── REWORK ───────────────────────────────────────────────────────────
+function renderRework() {
+  const rows = _data?.rework || [];
+  document.getElementById('reworkKpis').innerHTML = [
+    {label:'Total Reworks',        value:rows.length, cls:'red'},
+    {label:'Absorbed by Workshop', value:rows.filter(r=>r['Billing Outcome']==='absorbed').length, cls:'orange'},
+    {label:'Partially Billed',     value:rows.filter(r=>r['Billing Outcome']==='partial').length,  cls:'blue'},
+    {label:'Fully Billed',         value:rows.filter(r=>r['Billing Outcome']==='full').length,     cls:'green'},
+  ].map(k=>`<div class="kpi ${k.cls}"><div class="kpi-label">${k.label}</div><div class="kpi-value">${k.value}</div></div>`).join('');
+
+  document.getElementById('reworkTbody').innerHTML = rows.length
+    ? rows.map(r=>`<tr>
+        <td>${fmtDateDash(r['Date'])}</td>
+        <td><strong style="cursor:pointer;color:var(--blue)" onclick="doSearch('${r['Reg #']||''}')">${r['Reg #']||''}</strong></td>
+        <td>${r['Owner Name']||'—'}</td>
+        <td style="max-width:180px;font-size:12px">${r['Complaint']||'—'}</td>
+        <td style="font-size:12px">${r['Responsible Sections']||'—'}</td>
+        <td>${stageLabel(r['Current Stage'])}</td>
+        <td>${r['Billing Outcome']?`<span class="pill ${r['Billing Outcome']==='absorbed'?'orange':r['Billing Outcome']==='full'?'green':'blue'}">${r['Billing Outcome']}</span>`:'—'}</td>
+      </tr>`).join('')
+    : '<tr><td colspan="7" style="text-align:center;color:var(--text3);padding:24px">No rework vehicles logged</td></tr>';
+
+  const secCounts = {};
+  rows.forEach(r => (r['Responsible Sections']||'').split(',').forEach(s=>{const t=s.trim();if(t)secCounts[t]=(secCounts[t]||0)+1;}));
+  const maxS = Math.max(...Object.values(secCounts),1);
+  document.getElementById('reworkBars').innerHTML = Object.keys(secCounts).length
+    ? Object.entries(secCounts).sort((a,b)=>b[1]-a[1]).map(([sec,cnt])=>`
+        <div class="bar-row">
+          <div class="bar-label">${sec}</div>
+          <div class="bar-track"><div class="bar-fill" style="width:${Math.round(cnt/maxS*100)}%;background:var(--red)"><span class="bar-val">${cnt}</span></div></div>
+        </div>`).join('')
+    : '<div class="empty" style="padding:20px"><p>No rework data yet</p></div>';
+}
+
+// ── FOLLOW-UPS ────────────────────────────────────────────────────────
+function renderFollowUps() {
+  const rows = _data?.followups || [];
+  document.getElementById('fuKpis').innerHTML = [
+    {label:'Total',     value:rows.length,                                  cls:'dark'},
+    {label:'Due Today', value:rows.filter(r=>r._status==='due').length,     cls:'yellow'},
+    {label:'Overdue',   value:rows.filter(r=>r._status==='overdue').length, cls:'red'},
+    {label:'Sent',      value:rows.filter(r=>r._status==='sent').length,    cls:'green'},
+  ].map(k=>`<div class="kpi ${k.cls}"><div class="kpi-label">${k.label}</div><div class="kpi-value">${k.value}</div></div>`).join('');
+  fuFilter(_fuFilter);
+}
+function fuFilter(f) {
+  _fuFilter = f;
+  const rows = (_data?.followups||[]).filter(r=>f==='all'||r._status===f);
+  const waIcon = `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413z"/><path d="M12 0C5.373 0 0 5.373 0 12c0 2.125.557 4.126 1.528 5.855L0 24l6.335-1.507A11.95 11.95 0 0012 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 22c-1.885 0-3.65-.485-5.19-1.334l-.37-.214-3.762.895.952-3.674-.24-.38A9.96 9.96 0 012 12C2 6.477 6.477 2 12 2s10 4.477 10 10-4.477 10-10 10z"/></svg>`;
+  document.getElementById('fuTbody').innerHTML = rows.length
+    ? rows.map(r=>`<tr class="${r._status==='due'?'fu-due':r._status==='overdue'?'fu-overdue':r._status==='sent'?'fu-sent':''}" id="fu-row-${(r['Reg #']||'').replace(/\s/g,'')}">
+        <td><strong style="cursor:pointer;color:var(--blue)" onclick="doSearch('${r['Reg #']||''}')">${r['Reg #']||''}</strong></td>
+        <td>${r['Owner Name']||'—'}</td>
+        <td>${r['Owner Phone']||'—'}</td>
+        <td>${fmtDateDash(r['Collection Date'])}</td>
+        <td>${fmtDateDash(r['Survey Due Date'])}</td>
+        <td><span class="pill ${r._status==='sent'?'green':r._status==='due'?'yellow':r._status==='overdue'?'red':'blue'}">${r._status}</span></td>
+        <td>${r['WhatsApp Link'] && r._status!=='sent'
+          ? `<a class="wa-link" href="${r['WhatsApp Link']}" target="_blank" onclick="markSent('${r['Reg #']||''}')">${waIcon} Send Survey</a>`
+          : r._status==='sent' ? '<span class="pill green">✓ Sent</span>' : '—'}</td>
+      </tr>`).join('')
+    : '<tr><td colspan="7" style="text-align:center;color:var(--text3);padding:24px">No follow-ups yet — they appear when vehicles are marked collected</td></tr>';
+}
+
+// ── STAGE HISTORY — lazy scroll ─────────────────────────────────────────
+let _txAll = [], _txShown = 0;
+const TX_BATCH = 20;
+
+function initTransitionsLazyScroll(transitions) {
+  _txAll = (transitions||[]).slice().sort((a,b) => {
+    const ka = (a.date||'') + ' ' + (a.time||'');
+    const kb = (b.date||'') + ' ' + (b.time||'');
+    return kb.localeCompare(ka); // newest first
+  });
+  _txShown = 0;
+  const tbody = document.getElementById('transitionsTbody');
+  if (tbody) tbody.innerHTML = '';
+  loadMoreTransitions();
+  const wrap = document.getElementById('transitionsScrollWrap');
+  if (wrap) {
+    wrap.onscroll = () => {
+      if (wrap.scrollTop + wrap.clientHeight >= wrap.scrollHeight - 40) loadMoreTransitions();
+    };
+  }
+}
+
+function loadMoreTransitions() {
+  const tbody = document.getElementById('transitionsTbody');
+  if (!tbody) return;
+  const next = _txAll.slice(_txShown, _txShown + TX_BATCH);
+  if (!next.length) return;
+  tbody.insertAdjacentHTML('beforeend', next.map(t => `<tr>
+    <td>${fmtDateDash(t.date)}</td>
+    <td>${stageLabel(t.stage)}</td>
+    <td style="font-size:12px">${t.event||''}</td>
+    <td>${t.time||''}</td>
+    <td>${t.signedBy||'—'}</td>
+  </tr>`).join(''));
+  _txShown += next.length;
+}
+
+// ── CUSTODIAN PERFORMANCE ────────────────────────────────────────────
+let _custData = null, _custPeriod = 'week';
+
+let _custAtt = [];
+async function loadCustodianPerformance() {
+  const el = document.getElementById('custodianContent');
+  el.innerHTML = '<div class="loading"><div class="spinner"></div>Loading...</div>';
+  try {
+    const [perf, att] = await Promise.all([api('custodian_performance'), api('attendance').catch(() => [])]);
+    _custData = perf; _custAtt = att || [];
+    syncCustPeriodButtons();
+    renderCustodianPerformance();
+  } catch(e) {
+    el.innerHTML = `<div class="empty"><p>Error: ${e.message}</p></div>`;
+  }
+}
+
+function syncCustPeriodButtons() {
+  document.querySelectorAll('.cust-period-btn').forEach(b => {
+    const active = b.dataset.period === _custPeriod;
+    b.style.background = active ? 'var(--blue)' : '#fff';
+    b.style.color = active ? '#fff' : 'var(--text)';
+    b.style.borderColor = active ? 'var(--blue)' : 'var(--border)';
+  });
+}
+
+function custPeriod(p) {
+  _custPeriod = p;
+  syncCustPeriodButtons();
+  renderCustodianPerformance();
+}
+
+function inPeriod(dateStr, period) {
+  if (!dateStr) return false;
+  if (period === 'all') return true;
+  const d = new Date(dateStr + 'T00:00:00');
+  if (isNaN(d)) return false;
+  const now = new Date(); now.setHours(0,0,0,0);
+  if (period === 'day') return dateStr === now.toISOString().split('T')[0];
+  if (period === 'week') {
+    const weekAgo = new Date(now); weekAgo.setDate(weekAgo.getDate() - 6);
+    return d >= weekAgo && d <= now;
+  }
+  if (period === 'month') return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+  return true;
+}
+
+function renderCustodianPerformance() {
+  const el = document.getElementById('custodianContent');
+  const all  = (_custData||[]).filter(r => inPeriod(r.date, _custPeriod));
+  const rows = all.filter(r => r.kind !== 'rework');
+  const rwk  = all.filter(r => r.kind === 'rework');
+  if (!rows.length && !rwk.length) {
+    el.innerHTML = '<div class="empty"><div class="empty-icon">🧰</div><p>No completed sections in this period yet</p></div>';
+    return;
+  }
+  // Days present per person in this period (from the daily attendance ticks)
+  const daysPresent = {};
+  const seenDay = {};
+  (_custAtt||[]).forEach(a => {
+    if (!a.present || !inPeriod(a.date, _custPeriod)) return;
+    const k = a.name + '|' + a.date;
+    if (seenDay[k]) return; seenDay[k] = true;
+    daysPresent[a.name] = (daysPresent[a.name]||0) + 1;
+  });
+
+  // ── Per-person scorecard ──
+  const people = {};
+  const P = n => people[n] || (people[n] = { name:n, jobs:0, est:0, act:0, hold:0, rated:0, onTime:0, rework:0 });
+  rows.forEach(r => {
+    const p = P(r.custodian||'Unassigned');
+    p.jobs++; p.est += r.estimateHrs||0; p.act += r.actualHrs||0; p.hold += r.holdHrs||0;
+    if (r.hasEstimate) { p.rated++; if ((r.actualHrs||0) <= (r.estimateHrs||0)) p.onTime++; }
+  });
+  rwk.forEach(r => { P(r.custodian||'Unattributed').rework++; });
+  const plist = Object.values(people).sort((a,b) => b.jobs - a.jobs || a.name.localeCompare(b.name));
+  const score = `<div class="tbl-wrap" style="margin-bottom:16px"><table>
+    <thead><tr><th>Person</th><th>Days present</th><th>Jobs</th><th>Jobs / day</th><th>On time</th><th>Avg variance</th><th>Rework</th></tr></thead>
+    <tbody>${plist.map(p => {
+      const dp = daysPresent[p.name] || 0;
+      const perDay = dp ? (p.jobs / dp).toFixed(2) : '—';
+      const avgVar = p.jobs ? Math.round((p.act - p.est) / p.jobs * 100) / 100 : 0;
+      const varClass = avgVar > 0.25 ? 'red' : (avgVar < -0.25 ? 'green' : 'grey');
+      const rwClass = p.rework ? 'red' : 'grey';
+      return `<tr>
+        <td><strong>${p.name}</strong></td>
+        <td>${dp || '—'}</td>
+        <td>${p.jobs}</td>
+        <td>${perDay}</td>
+        <td>${p.rated ? Math.round(p.onTime / p.rated * 100) + '% (' + p.onTime + '/' + p.rated + ')' : '—'}</td>
+        <td>${p.jobs ? `<span class="pill ${varClass}">${avgVar>0?'+':''}${avgVar.toFixed(1)}h</span>` : '—'}</td>
+        <td><span class="pill ${rwClass}">${p.rework}</span></td>
+      </tr>`;
+    }).join('')}</tbody>
+  </table></div>`;
+
+  // ── Detail: person x section ──
+  const groups = {};
+  const G = (c, r) => { const key = c + '|||' + r.stage; return groups[key] || (groups[key] = { custodian:c, stageLabel:r.stageLabel||r.stage, jobs:0, est:0, act:0, hold:0, rated:0, onTime:0, rework:0 }); };
+  rows.forEach(r => {
+    const g = G(r.custodian||'Unassigned', r);
+    g.jobs++; g.est += r.estimateHrs || 0; g.act += r.actualHrs || 0; g.hold += r.holdHrs || 0;
+    if (r.hasEstimate) { g.rated++; if ((r.actualHrs||0) <= (r.estimateHrs||0)) g.onTime++; }
+  });
+  rwk.forEach(r => { G(r.custodian||'Unattributed', r).rework++; });
+  const list = Object.values(groups).sort((a,b) => a.custodian.localeCompare(b.custodian) || a.stageLabel.localeCompare(b.stageLabel));
+  el.innerHTML = score + `<div class="tbl-wrap"><table>
+    <thead><tr><th>Custodian</th><th>Section</th><th>Jobs</th><th>Est. Hours</th><th>Actual Hours</th><th>Variance</th><th>On time</th><th>Hold excl.</th><th>Rework</th></tr></thead>
+    <tbody>${list.map(g => {
+      const variance = Math.round((g.act - g.est) * 100) / 100;
+      const varClass = variance > 0.25 ? 'red' : (variance < -0.25 ? 'green' : 'grey');
+      const varSign  = variance > 0 ? '+' : '';
+      return `<tr>
+        <td><strong>${g.custodian}</strong></td>
+        <td>${g.stageLabel}</td>
+        <td>${g.jobs}</td>
+        <td>${g.est.toFixed(1)}h</td>
+        <td>${g.act.toFixed(1)}h</td>
+        <td><span class="pill ${varClass}">${varSign}${variance.toFixed(1)}h</span></td>
+        <td>${g.rated ? Math.round(g.onTime / g.rated * 100) + '% (' + g.onTime + '/' + g.rated + ')' : '—'}</td>
+        <td>${g.hold ? g.hold.toFixed(1) + 'h' : '—'}</td>
+        <td>${g.rework ? `<span class="pill red">${g.rework}</span>` : '—'}</td>
+      </tr>`;
+    }).join('')}</tbody>
+  </table></div>`;
+}
+
+// ── ATTENDANCE ────────────────────────────────────────────────────────
+let _attData = null, _attPeriod = 'week';
+
+async function loadAttendance() {
+  const el = document.getElementById('attendanceContent');
+  el.innerHTML = '<div class="loading"><div class="spinner"></div>Loading...</div>';
+  try {
+    _attData = await api('attendance');
+    syncAttPeriodButtons();
+    renderAttendance();
+  } catch(e) {
+    el.innerHTML = `<div class="empty"><p>Error: ${e.message}</p></div>`;
+  }
+}
+
+function syncAttPeriodButtons() {
+  document.querySelectorAll('.att-period-btn').forEach(b => {
+    const active = b.dataset.period === _attPeriod;
+    b.style.background = active ? 'var(--blue)' : '#fff';
+    b.style.color = active ? '#fff' : 'var(--text)';
+    b.style.borderColor = active ? 'var(--blue)' : 'var(--border)';
+  });
+}
+
+function attPeriod(p) {
+  _attPeriod = p;
+  syncAttPeriodButtons();
+  renderAttendance();
+}
+
+function renderAttendance() {
+  const el = document.getElementById('attendanceContent');
+  const rows = (_attData||[]).filter(r => inPeriod(r.date, _attPeriod));
+  if (!rows.length) {
+    el.innerHTML = '<div class="empty"><div class="empty-icon">🗓️</div><p>No attendance recorded in this period yet</p></div>';
+    return;
+  }
+  const byStaff = {};
+  rows.forEach(r => {
+    if (!byStaff[r.name]) byStaff[r.name] = { name: r.name, role: r.role, daysRecorded:0, daysPresent:0 };
+    byStaff[r.name].daysRecorded++;
+    if (r.present) byStaff[r.name].daysPresent++;
+  });
+  const list = Object.values(byStaff).sort((a,b) => a.name.localeCompare(b.name));
+  el.innerHTML = `<div class="tbl-wrap"><table>
+    <thead><tr><th>Staff</th><th>Role</th><th>Days Present</th><th>Days Recorded</th><th>Availability</th></tr></thead>
+    <tbody>${list.map(s => {
+      const pct = s.daysRecorded ? Math.round(s.daysPresent / s.daysRecorded * 100) : 0;
+      const cls = pct >= 90 ? 'green' : pct >= 70 ? 'yellow' : 'red';
+      return `<tr>
+        <td><strong>${s.name}</strong></td>
+        <td>${s.role}</td>
+        <td>${s.daysPresent}</td>
+        <td>${s.daysRecorded}</td>
+        <td><span class="pill ${cls}">${pct}%</span></td>
+      </tr>`;
+    }).join('')}</tbody>
+  </table></div>`;
+}
+
+// ── SEARCH ────────────────────────────────────────────────────────────
+async function doSearch(regParam) {
+  const reg = regParam || document.getElementById('searchReg').value.trim();
+  if (!reg) return;
+  if (regParam) {
+    sw('search');
+    const inp = document.getElementById('searchReg');
+    if (inp) inp.value = regParam;
+  }
+  const el = document.getElementById('searchResult');
+  el.innerHTML = '<div class="loading"><div class="spinner"></div>Searching...</div>';
+  try {
+    const data = await api('vehicle','&reg='+encodeURIComponent(reg));
+    if (!data) { el.innerHTML=`<div class="empty"><div class="empty-icon">🔍</div><p>No record found for "${reg}"</p></div>`; return; }
+    el.innerHTML = `
+      <div class="section-label">Vehicle — ${data['Reg #']||reg}</div>
+      <div class="kpi-grid">
+        <div class="kpi blue"><div class="kpi-label">Total Visits</div><div class="kpi-value">${data['Total Visits']||1}</div></div>
+        <div class="kpi red"><div class="kpi-label">Rework Count</div><div class="kpi-value">${data['Rework Count']||0}</div></div>
+        <div class="kpi dark"><div class="kpi-label">First Seen</div><div class="kpi-value" style="font-size:16px">${fmtDateDash(data['First Seen'])}</div></div>
+        <div class="kpi dark"><div class="kpi-label">Last Seen</div><div class="kpi-value" style="font-size:16px">${fmtDateDash(data['Last Seen'])}</div></div>
+      </div>
+      <div class="two-col">
+        <div class="card">
+          <div class="card-title">Owner details</div>
+          <table><tbody>
+            <tr><td style="color:var(--text2);width:130px;font-size:12px">Owner</td><td>${data['Owner Name']||'—'}</td></tr>
+            <tr><td style="color:var(--text2);font-size:12px">Phone</td><td>${data['Owner Phone']||'—'}</td></tr>
+            <tr><td style="color:var(--text2);font-size:12px">Last job type</td><td>${jtLabel(data['Last Job Type'])}</td></tr>
+            <tr><td style="color:var(--text2);font-size:12px">Last job</td><td>${data['Last Job Description']||'—'}</td></tr>
+            <tr><td style="color:var(--text2);font-size:12px">Last stage</td><td>${stageLabel(data['Last Stage Reached'])}</td></tr>
+            <tr><td style="color:var(--text2);font-size:12px">Collected</td><td>${data['Collected']==='Yes'?'<span class="pill green">Yes</span>':'<span class="pill grey">In workshop</span>'} ${data['Collected At']||''}</td></tr>
+          </tbody></table>
+        </div>
+        ${(data.transitions||[]).length?`
+        <div class="card">
+          <div class="card-title">Stage history <span style="font-weight:400;color:var(--text3);font-size:11px">(newest first — scroll for more)</span></div>
+          <div class="tbl-wrap tbl-wrap-scroll" id="transitionsScrollWrap"><table>
+            <thead><tr><th>Date</th><th>Stage</th><th>Event</th><th>Time</th><th>Signed By</th></tr></thead>
+            <tbody id="transitionsTbody"></tbody>
+          </table></div>
+        </div>`:''}
+      </div>`;
+    if ((data.transitions||[]).length) initTransitionsLazyScroll(data.transitions);
+  } catch(e) { el.innerHTML=`<div class="empty"><p>Error: ${e.message}</p></div>`; }
+}
+
+// ── NAV ──────────────────────────────────────────────────────────────
+function sw(tab) {
+  const tabs=['overview','pipeline','trends','rework','followups','custodian','attendance','search'];
+  document.querySelectorAll('.nav-tab').forEach((el,i)=>el.classList.toggle('active',tabs[i]===tab));
+  document.querySelectorAll('.panel').forEach(el=>el.classList.toggle('active',el.id==='panel-'+tab));
+  if (tab === 'custodian' && !_custData) loadCustodianPerformance();
+  if (tab === 'attendance' && !_attData) loadAttendance();
+}
+
+// ── AUTO REFRESH every 5 minutes ─────────────────────────────────────
+setInterval(() => { if (DASH_PIN && !document.hidden) loadAll(); }, 5*60*1000);
+
+// ── Mark survey as sent ───────────────────────────────────────────────
+async function markSent(reg) {
+  try {
+    await api('mark_sent','&reg='+encodeURIComponent(reg));
+    // Update local data
+    const fu = (_data?.followups||[]).find(r =>
+      (r['Reg #']||'').toUpperCase().replace(/\s/g,'') === (reg||'').toUpperCase().replace(/\s/g,'')
+    );
+    if (fu) { fu['Survey Sent']='Yes'; fu._status='sent'; }
+    renderFollowUps();
+    showNotif('✓ Survey marked as sent for ' + reg);
+  } catch(e) { console.error('markSent error:', e); showNotif('Error marking sent'); }
+}
+
+// ── Clean duplicate follow-up entries ────────────────────────────────
+async function cleanDuplicates() {
+  if (!confirm('Remove duplicate survey entries from the sheet?')) return;
+  try {
+    const result = await api('clean_followups');
+    showNotif('✓ Removed ' + (result?.removed||0) + ' duplicate entries');
+    await loadAll();
+  } catch(e) { showNotif('Error: ' + e.message); }
+}
+
+// ── Toast notification ────────────────────────────────────────────────
+function showNotif(msg) {
+  let el = document.getElementById('_notif');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = '_notif';
+    el.style.cssText = 'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#323232;color:#fff;padding:12px 24px;border-radius:8px;font-size:13px;z-index:999;opacity:0;transition:opacity .3s;pointer-events:none;white-space:nowrap';
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.style.opacity = '1';
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.style.opacity='0', 2800);
+}
+</script>
+</body>
+</html>

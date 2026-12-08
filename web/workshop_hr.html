@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>TTW HR — Attendance</title>
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600&family=Roboto:wght@400;500&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --blue:#1a73e8;--dark:#1A3C5E;--green:#1e8e3e;--teal:#00695c;--red:#d93025;
+  --yellow:#f29900;--text:#202124;--text2:#5f6368;--text3:#9aa0a6;
+  --border:#dadce0;--bg:#f1f3f4;--white:#fff;
+  --shadow:0 1px 3px rgba(60,64,67,.3),0 2px 6px rgba(60,64,67,.15);--r:10px;
+}
+body{font-family:'Roboto',sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+#pinScreen{position:fixed;inset:0;background:var(--dark);display:flex;align-items:center;justify-content:center;z-index:1000;flex-direction:column;gap:20px}
+.pin-logo{color:#fff;font-family:'Google Sans',sans-serif;font-size:24px;font-weight:600;text-align:center}
+.pin-sub{color:rgba(255,255,255,.6);font-size:13px}
+.pin-card{background:#fff;border-radius:16px;padding:28px 24px;width:300px;box-shadow:0 8px 32px rgba(0,0,0,.3)}
+.pin-dots{display:flex;justify-content:center;gap:14px;margin-bottom:20px}
+.pin-dot{width:14px;height:14px;border-radius:50%;background:#e0e0e0;transition:all .15s}
+.pin-dot.filled{background:var(--teal);transform:scale(1.1)}
+.pin-keypad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px}
+.pin-key{padding:14px 0;background:#f8f9fa;border:1px solid #e8eaed;border-radius:10px;font-size:20px;font-weight:500;color:var(--text);cursor:pointer;text-align:center;user-select:none}
+.pin-key:active{background:#e0f2f1;border-color:var(--teal)}
+.pin-key.del{font-size:14px;color:var(--text2)}
+.pin-key.zero{grid-column:2}
+.pin-err{text-align:center;font-size:12px;color:var(--red);min-height:16px;margin-bottom:6px}
+#app{display:none}
+.topbar{background:var(--dark);padding:0 24px;height:60px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+.tb-left{display:flex;align-items:center;gap:12px}
+.tb-logo{width:36px;height:36px;background:rgba(0,105,92,.35);border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:18px}
+.tb-title{font-family:'Google Sans',sans-serif;font-size:16px;font-weight:500;color:#fff}
+.tb-sub{font-size:11px;color:rgba(255,255,255,.6);margin-top:1px}
+.hr-badge{background:rgba(0,105,92,.35);color:#80cbc4;font-size:10px;font-weight:600;letter-spacing:.5px;padding:4px 10px;border-radius:12px;text-transform:uppercase}
+.content{max-width:900px;margin:0 auto;padding:24px}
+.card{background:#fff;border-radius:var(--r);box-shadow:var(--shadow);padding:20px;margin-bottom:16px}
+.card-title{font-family:'Google Sans',sans-serif;font-size:14px;font-weight:500;color:var(--text);margin-bottom:16px;display:flex;align-items:center;gap:8px;justify-content:space-between}
+.card-title svg{width:16px;height:16px;stroke:var(--teal);fill:none;stroke-width:2}
+.export-btn{background:var(--teal);color:#fff;border:none;border-radius:8px;padding:8px 16px;font-size:12px;font-weight:500;cursor:pointer;font-family:'Google Sans',sans-serif}
+.export-btn:disabled{opacity:.5;cursor:not-allowed}
+.period-btn{padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px}
+.tbl-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{background:var(--dark);color:#fff;padding:10px 14px;text-align:left;font-weight:500;font-size:11px;white-space:nowrap}
+td{padding:10px 14px;border-bottom:1px solid #f1f3f4}
+tr:last-child td{border-bottom:none}
+.pill{display:inline-block;padding:3px 10px;border-radius:12px;font-size:11px;font-weight:500}
+.pill.green{background:#e8f5e9;color:var(--green)}
+.pill.yellow{background:#fff8e1;color:#7b6c00}
+.pill.red{background:#fce8e6;color:var(--red)}
+.empty{text-align:center;padding:48px 24px;color:var(--text3)}
+.empty-icon{font-size:36px;margin-bottom:10px}
+.loading{text-align:center;padding:32px}
+.spinner{width:32px;height:32px;border:3px solid var(--border);border-top-color:var(--teal);border-radius:50%;animation:spin .7s linear infinite;margin:0 auto 12px}
+@keyframes spin{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+
+<div id="pinScreen">
+  <div class="pin-logo">🔧 Timely Toolbox Workshop</div>
+  <div class="pin-sub">HR — Attendance</div>
+  <div class="pin-card">
+    <div class="pin-dots">
+      <div class="pin-dot" id="dp0"></div><div class="pin-dot" id="dp1"></div>
+      <div class="pin-dot" id="dp2"></div><div class="pin-dot" id="dp3"></div>
+    </div>
+    <div class="pin-err" id="pinErr"></div>
+    <div class="pin-keypad">
+      <button class="pin-key" onclick="dp('1')">1</button><button class="pin-key" onclick="dp('2')">2</button><button class="pin-key" onclick="dp('3')">3</button>
+      <button class="pin-key" onclick="dp('4')">4</button><button class="pin-key" onclick="dp('5')">5</button><button class="pin-key" onclick="dp('6')">6</button>
+      <button class="pin-key" onclick="dp('7')">7</button><button class="pin-key" onclick="dp('8')">8</button><button class="pin-key" onclick="dp('9')">9</button>
+      <button class="pin-key zero" onclick="dp('0')">0</button><button class="pin-key del" onclick="dpDel()">⌫</button>
+    </div>
+    <p style="font-size:11px;color:#9aa0a6;text-align:center">HR PIN set in Google Sheet → Config tab</p>
+  </div>
+</div>
+
+<div id="app">
+  <div class="topbar">
+    <div class="tb-left">
+      <div class="tb-logo">🗓️</div>
+      <div><div class="tb-title">Timely Toolbox Workshop</div><div class="tb-sub">HR — Attendance</div></div>
+    </div>
+    <span class="hr-badge">HR Only</span>
+  </div>
+
+  <div class="content">
+    <div class="card">
+      <div class="card-title"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>Today's compliment</div>
+      <div id="todaysCompliment"><div class="loading"><div class="spinner"></div>Loading...</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <span><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>Staff attendance</span>
+        <button class="export-btn" id="exportBtn" onclick="exportCsv()" disabled>⬇ Export CSV</button>
+      </div>
+      <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap">
+        <button class="period-btn" data-period="day"   onclick="hrPeriod('day')">Today</button>
+        <button class="period-btn" data-period="week"  onclick="hrPeriod('week')">This Week</button>
+        <button class="period-btn" data-period="month" onclick="hrPeriod('month')">This Month</button>
+        <button class="period-btn" data-period="all"   onclick="hrPeriod('all')">All Time</button>
+      </div>
+      <div id="attContent"><div class="loading"><div class="spinner"></div>Loading...</div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+let DASH_URL = localStorage.getItem('ttw_dashUrl') || '';
+// ── Garage settings (name, currency, dialling code) from the Config sheet ──
+let GARAGE_NAME = 'Timely Toolbox Workshop', CURRENCY = '$', DIAL_CODE = '263';
+(function() {
+  const KEY = 'ttw_garageCfg';
+  const apply = (st) => {
+    if (!st) return;
+    GARAGE_NAME = st.name || GARAGE_NAME; CURRENCY = st.currency || CURRENCY; DIAL_CODE = (st.dialCode || DIAL_CODE).toString();
+    document.title = GARAGE_NAME + ' — HR';
+    document.querySelectorAll('.pin-logo').forEach(e => e.textContent = '🔧 ' + GARAGE_NAME);
+    document.querySelectorAll('.tb-title').forEach(e => e.textContent = GARAGE_NAME);
+  };
+  try { const c = JSON.parse(localStorage.getItem(KEY) || 'null'); if (c) apply(c.settings); } catch(e) {}
+  const url = localStorage.getItem('ttw_dashUrl');
+  if (url) fetch(url + '?action=garage_config').then(r => r.json()).then(j => {
+    if (j && j.ok && j.data && j.data.settings) { try { localStorage.setItem(KEY, JSON.stringify(j.data)); } catch(e) {} apply(j.data.settings); }
+  }).catch(() => {});
+})();
+
+let HR_PIN = '';
+let _attData = null;
+let _attSummary = null;
+let _hrPeriod = 'week';
+
+let _pin = '';
+function dp(d) {
+  if (_pin.length >= 4) return;
+  _pin += d; updDots();
+  if (_pin.length === 4) setTimeout(verifyHrPin, 80);
+}
+function dpDel() { _pin = _pin.slice(0,-1); updDots(); document.getElementById('pinErr').textContent=''; }
+function updDots() {
+  for(let i=0;i<4;i++){
+    const el=document.getElementById('dp'+i);
+    if(el) el.className='pin-dot'+(_pin.length>i?' filled':'');
+  }
+}
+async function verifyHrPin() {
+  if (!DASH_URL) {
+    const url = prompt('Paste your Apps Script 2 (Dashboard) URL:');
+    if (!url) { _pin=''; updDots(); return; }
+    DASH_URL = url.trim(); localStorage.setItem('ttw_dashUrl', DASH_URL);
+  }
+  try {
+    const res  = await fetch(`${DASH_URL}?action=verify_hr&pin=${_pin}`);
+    const json = await res.json();
+    if (json.ok) {
+      HR_PIN = _pin;
+      document.getElementById('pinScreen').style.display = 'none';
+      document.getElementById('app').style.display = 'block';
+      loadAttendance();
+    } else {
+      document.getElementById('pinErr').textContent = 'Incorrect PIN — try again';
+      _pin=''; updDots();
+    }
+  } catch(e) {
+    document.getElementById('pinErr').textContent = 'Cannot reach server — check URL';
+    _pin=''; updDots();
+  }
+}
+
+function inPeriod(dateStr, period) {
+  if (!dateStr) return false;
+  if (period === 'all') return true;
+  const d = new Date(dateStr + 'T00:00:00');
+  if (isNaN(d)) return false;
+  const now = new Date(); now.setHours(0,0,0,0);
+  if (period === 'day') return dateStr === now.toISOString().split('T')[0];
+  if (period === 'week') {
+    const weekAgo = new Date(now); weekAgo.setDate(weekAgo.getDate() - 6);
+    return d >= weekAgo && d <= now;
+  }
+  if (period === 'month') return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+  return true;
+}
+
+async function loadAttendance() {
+  const el = document.getElementById('attContent');
+  el.innerHTML = '<div class="loading"><div class="spinner"></div>Loading...</div>';
+  try {
+    const res  = await fetch(`${DASH_URL}?action=hr_attendance&pin=${HR_PIN}`);
+    const json = await res.json();
+    if (!json.ok) { el.innerHTML = `<div class="empty"><p>${json.error||'Could not load attendance'}</p></div>`; return; }
+    _attData = json.data.records;
+    renderTodaysCompliment(json.data.compliment);
+    syncPeriodButtons();
+    renderAttendance();
+  } catch(e) {
+    el.innerHTML = `<div class="empty"><p>Error: ${e.message}</p></div>`;
+  }
+}
+
+function renderTodaysCompliment(comp) {
+  const el = document.getElementById('todaysCompliment');
+  if (!el) return;
+  if (!comp || !comp.total) {
+    el.innerHTML = '<div style="font-size:12px;color:var(--text3)">No attendance recorded yet today</div>';
+    return;
+  }
+  el.innerHTML = `
+    <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">
+      <span style="font-family:'Google Sans',sans-serif;font-size:28px;font-weight:500;color:var(--teal)">${comp.present}/${comp.total}</span>
+      <span style="font-size:13px;color:var(--text2)">present today (${comp.percent}%)</span>
+    </div>
+    ${comp.absentNames.length ? `
+      <div style="margin-top:10px">
+        <div style="font-size:11px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">Absent today</div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px">${comp.absentNames.map(n => `<span class="pill yellow">${n}</span>`).join('')}</div>
+      </div>` : ''}`;
+}
+
+function syncPeriodButtons() {
+  document.querySelectorAll('.period-btn').forEach(b => {
+    const active = b.dataset.period === _hrPeriod;
+    b.style.background = active ? 'var(--teal)' : '#fff';
+    b.style.color = active ? '#fff' : 'var(--text)';
+    b.style.borderColor = active ? 'var(--teal)' : 'var(--border)';
+  });
+}
+
+function hrPeriod(p) {
+  _hrPeriod = p;
+  syncPeriodButtons();
+  renderAttendance();
+}
+
+function renderAttendance() {
+  const el = document.getElementById('attContent');
+  const exportBtn = document.getElementById('exportBtn');
+  const rows = (_attData||[]).filter(r => inPeriod(r.date, _hrPeriod));
+  if (!rows.length) {
+    el.innerHTML = '<div class="empty"><div class="empty-icon">🗓️</div><p>No attendance recorded in this period yet</p></div>';
+    exportBtn.disabled = true;
+    _attSummary = null;
+    return;
+  }
+  const byStaff = {};
+  rows.forEach(r => {
+    if (!byStaff[r.name]) byStaff[r.name] = { name: r.name, role: r.role, daysRecorded:0, daysPresent:0 };
+    byStaff[r.name].daysRecorded++;
+    if (r.present) byStaff[r.name].daysPresent++;
+  });
+  const list = Object.values(byStaff).sort((a,b) => a.name.localeCompare(b.name));
+  _attSummary = list;
+  exportBtn.disabled = false;
+  el.innerHTML = `<div class="tbl-wrap"><table>
+    <thead><tr><th>Staff</th><th>Role</th><th>Days Present</th><th>Days Recorded</th><th>Availability</th></tr></thead>
+    <tbody>${list.map(s => {
+      const pct = s.daysRecorded ? Math.round(s.daysPresent / s.daysRecorded * 100) : 0;
+      const cls = pct >= 90 ? 'green' : pct >= 70 ? 'yellow' : 'red';
+      return `<tr>
+        <td><strong>${s.name}</strong></td>
+        <td>${s.role}</td>
+        <td>${s.daysPresent}</td>
+        <td>${s.daysRecorded}</td>
+        <td><span class="pill ${cls}">${pct}%</span></td>
+      </tr>`;
+    }).join('')}</tbody>
+  </table></div>`;
+}
+
+function exportCsv() {
+  if (!_attSummary || !_attSummary.length) return;
+  const periodLabel = { day:'today', week:'this-week', month:'this-month', all:'all-time' }[_hrPeriod];
+  const header = ['Staff','Role','Days Present','Days Recorded','Availability %'];
+  const rows = _attSummary.map(s => {
+    const pct = s.daysRecorded ? Math.round(s.daysPresent / s.daysRecorded * 100) : 0;
+    return [s.name, s.role, s.daysPresent, s.daysRecorded, pct];
+  });
+  const csv = [header, ...rows].map(r => r.map(v => `"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');
+  const blob = new Blob([csv], { type:'text/csv;charset=utf-8;' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = `ttw-attendance-${periodLabel}-${new Date().toISOString().split('T')[0]}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+</script>
+</body>
+</html>

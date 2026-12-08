@@ -1,0 +1,58 @@
+# Setting up a new garage
+
+Everything garage-specific lives in the Google Sheet. No code changes.
+
+## One-time setup (per garage)
+0. **Use `Garage_Workshop_Template.xlsx`, not the TTW sheet.** It is a clean copy (no vehicles, history or TTW PINs). Upload it to the garage's own Google Drive, open with Google Sheets, then File → Save as Google Sheets.
+1. Give the garage its own two Apps Scripts (paste `apps_script_form.gs` and `apps_script_dashboard.gs`) and its own Netlify site (the four HTML pages).
+2. In **each** script's own Apps Script project: Project Settings → Script properties → add `SHEET_ID` = the new sheet's ID (the long code in the sheet's address bar). The code itself no longer contains the sheet ID.
+3. The template already contains the Config, Stages and Job Types tabs. (Only for an *existing* sheet such as TTW's: run **setupGarageConfig** once in the write script to add them; it never overwrites anything.)
+4. Edit Config, Stages and Job Types for the garage (below).
+5. Deploy both scripts as web apps (Anyone), open each page, and paste the script URLs when asked. In the form's settings, enter the Form Access Token you set in Config.
+6. Run **setupTriggers** once to start the daily report.
+
+Changes to Config/Stages/Job Types reach the pages within about 5 minutes (the scripts cache them) and phones pick them up next time the page loads online.
+
+## Config sheet settings
+| Setting | Meaning |
+|---|---|
+| Workshop Name | Shown on every page, in emails and in WhatsApp messages |
+| Currency Symbol | e.g. `$`, `KSh`, `R` — used in finance alerts and emails |
+| Country Dialing Code | digits only, e.g. `263`. A number starting with 0 becomes code + rest |
+| Work Day Start / End | whole hours, 24h (e.g. 8 and 17). Used for custodian performance hours |
+| Working Days | `Mon,Tue,Wed,Thu,Fri,Sat` or `Mon-Fri` |
+| Senior Chargehand Role | exact role name of the person who oversees all departments |
+| Form Access Token, PINs, emails, thresholds | as before |
+
+## Stages sheet (one row per stage, in workflow order)
+| Column | Meaning |
+|---|---|
+| Stage ID | short unique code, no spaces (e.g. `service`). Don't change once jobs exist |
+| Stage Name | shown on the form and dashboard |
+| Short Code | 2–4 letters shown in job-type chains |
+| Section | groups stages for the daily totals boxes, the dashboard bars and trend columns. Blank = not counted. Stages sharing a Section name are counted together |
+| Summary Code | short prefix for the Done/Bal columns in Daily Summary (e.g. `SV` → "SV Done"). Blank = uses the Section name |
+| Department | the team for this stage. Must match the Department column in the staff table. Used for the custodian list, who can sign, and rework "responsible section". Blank = no team (e.g. reception) |
+| Chargehand Role | exact role name of this stage's chargehand. Blank = no custodian/estimate/performance tracking for this stage |
+| Sign-off Roles | roles that must sign before the job moves on, separated by `;` (Chargehand Role of the stage counts as "any chargehand in that Department") |
+| Colour | hex colour for the dashboard (optional) |
+| Customer Message | WhatsApp sent to the customer when the stage is done. Blank = none |
+| Ops Message | message for the ops team. Blank = a standard update line |
+
+Message placeholders: `{customer}` `{owner}` `{reg}` `{job}` `{workshop}` `{stage}` `{date}`.
+
+## Job Types sheet
+| Column | Meaning |
+|---|---|
+| Job Type ID / Name | e.g. `svc` / Full Service |
+| Stages | Stage IDs in order, separated by commas |
+| Kind | blank = normal, `Rework` = the customer-complaint flow (its Stages are the rework pipeline), `Custom` = lets the foreman pick stages by hand |
+
+## Staff table (Config)
+Roles must match the Stages sheet text exactly (Sign-off Roles / Chargehand Role). Department must match the Stages sheet Department. Use the Senior role name from Config for the all-department person, with Department `All`.
+
+## Notes
+- The last stage of a job type is treated as the hand-over to the customer (the form's "Collected" step).
+- Changing stage IDs while vehicles are in the workshop will confuse those vehicles — change names/roles freely, IDs only between busy periods.
+- The Daily Summary sheet adds columns on the right for any new Section; existing columns are matched by name.
+- Rework/on-hold messages to customers are still fixed wording in the form (they are not per-stage).

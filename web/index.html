@@ -201,6 +201,11 @@ to{opacity:.4}
 /* Reception / workshop split */
 body.role-reception .ws-only { display:none !important; }
 body:not(.role-reception) .rec-only { display:none !important; }
+.role-chip { display:inline-flex; align-items:center; gap:5px; margin-top:4px; border:none; border-radius:12px; padding:3px 9px; font-size:10.5px; font-weight:700; letter-spacing:.6px; cursor:pointer; background:#fff; color:#1a73e8 }
+.role-chip.is-reception { background:#ff9800; color:#fff }
+.role-chip.is-unset { background:#fbbc04; color:#3c2a00 }
+.role-chip .role-chip-caret { font-size:9px; opacity:.7 }
+#roleChipCount:not(:empty) { background:#e65100; color:#fff; border-radius:8px; padding:0 6px; font-size:10px }
 .role-badge { display:inline-block; font-size:10px; font-weight:600; padding:2px 8px; border-radius:10px; background:#fff3e0; color:#e65100; margin-left:6px; vertical-align:middle }
 .inc-item { display:flex; align-items:center; gap:10px; padding:10px 0; border-bottom:1px solid #eee }
 .inc-item:last-child { border-bottom:none }
@@ -221,7 +226,8 @@ body:not(.role-reception) .rec-only { display:none !important; }
     </div>
     <div>
       <div class="header-title">Timely Toolbox Workshop</div>
-      <div class="header-sub">Vehicle Journey Manager<span class="role-badge rec-only">RECEPTION</span></div>
+      <div class="header-sub">Vehicle Journey Manager</div>
+      <button type="button" id="roleChip" class="role-chip" onclick="openRolePicker()" title="Tap to change what this device is used for"><span id="roleChipText">SET ROLE</span><span id="roleChipCount"></span><span class="role-chip-caret">▾</span></button>
     </div>
     <div class="header-right">
       <div class="header-day" id="hDay"></div>
@@ -388,14 +394,6 @@ body:not(.role-reception) .rec-only { display:none !important; }
       <span class="autosave-msg" style="opacity:1;font-size:11px;color:#1e8e3e" id="urlIndicator" style="display:none"></span>
     </div>
     <div class="settings-body" id="sheetsBody">
-      <div style="margin-bottom:12px;padding:10px;background:#f8f9fa;border-radius:8px">
-        <div class="q-label" style="font-size:12px;margin-bottom:6px">This device is used at</div>
-        <select id="deviceRoleSel" onchange="setDeviceRole(this.value)" style="width:100%;padding:8px 10px;border:1px solid #dadce0;border-radius:6px;font-size:13px;background:#fff">
-          <option value="workshop">Workshop (foreman — accepts cars, sends the daily report)</option>
-          <option value="reception">Reception (receives cars, sends them to the workshop)</option>
-        </select>
-        <p style="font-size:11px;color:#5f6368;margin-top:6px">Only the workshop device sends the daily report. Reception can be a phone and a desktop at the same time.</p>
-      </div>
       <p style="font-size:12px;color:var(--text2);margin-bottom:10px">Paste your Google Apps Script URLs. Both are saved once on this device.</p>
       <div style="font-size:11px;font-weight:600;color:var(--text2);margin-bottom:4px">Apps Script 1 — Form submissions URL</div>
       <div style="display:flex;gap:8px;margin-bottom:4px">
@@ -2128,16 +2126,16 @@ const FINAL_KEY = 'ttw_finalDay';
 async function postPayload(url, payload) {
   const body = JSON.stringify(payload);
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 45000);
+  const timer = setTimeout(() => ctl.abort(), 90000);
   try {
     const res = await fetch(url, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body, signal: ctl.signal });
     let j = null; try { j = await res.json(); } catch(e) {}
     if (j && (j.status === 'ok' || j.status === 'stale')) return { ok:true };
-    if (j && j.status === 'busy')  return { ok:false, why:'server busy' };
+    if (j && j.status === 'busy')  return { ok:false, why:'server busy with the previous sync — will retry' };
     if (j && j.status === 'error') return { ok:false, why:'server error — ' + (j.message || 'unknown') };
     return { ok:false, why:'unreadable reply from server' };
   } catch(e) {
-    if (e && e.name === 'AbortError') return { ok:false, why:'timed out' };
+    if (e && e.name === 'AbortError') return { ok:false, why:'server is slow — still working, will retry' };
     // Reply could not be read (network or browser restriction). Send once more
     // without reading the reply — harmless if it already arrived.
     try {
@@ -2155,7 +2153,7 @@ function scheduleRetry() {
 }
 
 async function sendToSheet(payload, successMsg) {
-  if (isReception()) return false;   // only the workshop device sends the daily report
+  if (noDailySync()) return false;   // only the configured workshop device sends the daily report
   const url = localStorage.getItem('ttw_sheetUrl');
   if (!url) { showToast('No Sheets URL — open settings'); togglePanel('sheetsBody'); return false; }
   if (_syncBusy) {
@@ -2190,7 +2188,7 @@ async function sendToSheet(payload, successMsg) {
 
 // Resend any earlier day's data that never got through
 async function flushQueue() {
-  if (isReception()) return;
+  if (noDailySync()) return;
   const url = localStorage.getItem('ttw_sheetUrl');
   if (!url || _flushBusy) return;
   _flushBusy = true;
@@ -2230,7 +2228,7 @@ function updateLastSynced() {
 }
 
 function syncNow() {
-  if (isReception()) return;
+  if (noDailySync()) return;
   const date = document.getElementById('fDate').value;
   if (!date) { showToast('Fill in date first'); return; }
   const btn = document.getElementById('syncBtn');
@@ -2242,7 +2240,7 @@ function syncNow() {
 // otherwise a heartbeat every 10 minutes. Also fires the moment the phone reconnects.
 let _syncTick = 0;
 function backgroundSync(force) {
-  if (isReception()) return;
+  if (noDailySync()) return;
   flushQueue();
   const date = document.getElementById('fDate').value;
   const staff = document.querySelector('input[name="staff"]:checked')?.value || '';
@@ -2266,7 +2264,7 @@ function startAutoSync() {
 }
 
 function submitForm() {
-  if (isReception()) return;
+  if (noDailySync()) return;
   const date  = document.getElementById('fDate').value;
   const staff = document.querySelector('input[name="staff"]:checked')?.value || '';
   if (!date)  { showToast('Fill in the date'); document.getElementById('fDate').focus(); return; }
@@ -2349,7 +2347,8 @@ document.getElementById('customStageList').addEventListener('change', function()
 // appears in its list) and signs the handover. Only the workshop device sends
 // the daily report, so two devices never overwrite each other's day.
 // ═══════════════════════════════════════════════════════════════════════
-const DEVICE_ROLE = (localStorage.getItem('ttw_deviceRole') === 'reception') ? 'reception' : 'workshop';
+const ROLE_SAVED  = localStorage.getItem('ttw_deviceRole');          // null until the device is set up
+const DEVICE_ROLE = (ROLE_SAVED === 'reception') ? 'reception' : 'workshop';
 const OUTBOX_KEY  = 'ttw_outbox';      // handoff / accept messages not yet confirmed by the server
 const SENT_KEY    = 'ttw_recSent';     // reception: cars sent, with their last known state
 const ACCEPTED_KEY= 'ttw_acceptedInc'; // workshop: incoming ids already imported
@@ -2357,13 +2356,51 @@ let _incoming = [];                    // last list from the server
 let _outboxBusy = false, _outboxTimer = null, _outboxStep = 0;
 
 function isReception() { return DEVICE_ROLE === 'reception'; }
+// The daily report is sent by the workshop device only. A device that has not
+// been told what it is used for yet does not send anything.
+function noDailySync() { return isReception() || (ROLE_SAVED !== 'workshop' && ROLE_SAVED !== 'reception'); }
 function setDeviceRole(v) {
-  if (v === DEVICE_ROLE) return;
-  if (cars.length && !confirm('Switching this device changes what it shows. Vehicles already on it stay saved. Continue?')) {
-    document.getElementById('deviceRoleSel').value = DEVICE_ROLE; return;
+  v = (v === 'reception') ? 'reception' : 'workshop';
+  const first = (ROLE_SAVED !== 'workshop' && ROLE_SAVED !== 'reception');
+  if (!first) {
+    if (v === DEVICE_ROLE) { closeRolePicker(); return; }
+    const label = v === 'reception' ? 'Reception' : 'Workshop';
+    const extra = cars.length ? ' Vehicles already on this device stay saved.' : '';
+    if (!confirm('Switch this device to ' + label + '?' + extra)) return;
   }
-  localStorage.setItem('ttw_deviceRole', v === 'reception' ? 'reception' : 'workshop');
+  localStorage.setItem('ttw_deviceRole', v);
   location.reload();
+}
+
+function closeRolePicker() { const m = document.getElementById('roleModal'); if (m) m.remove(); }
+function openRolePicker() {
+  closeRolePicker();
+  const first = (ROLE_SAVED !== 'workshop' && ROLE_SAVED !== 'reception');
+  const btn = (role, icon, title, sub) => {
+    const on = !first && DEVICE_ROLE === role;
+    return `<button type="button" onclick="setDeviceRole('${role}')" style="display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:14px;margin-top:10px;border-radius:10px;cursor:pointer;border:2px solid ${on ? '#1a73e8' : '#dadce0'};background:${on ? '#e8f0fe' : '#fff'}">
+      <span style="font-size:26px">${icon}</span>
+      <span><span style="display:block;font-weight:700;font-size:15px;color:#202124">${title}${on ? ' &nbsp;✓ current' : ''}</span><span style="display:block;font-size:12px;color:#5f6368;margin-top:2px">${sub}</span></span></button>`;
+  };
+  const m = document.createElement('div');
+  m.id = 'roleModal';
+  m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
+  m.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:420px;width:100%;padding:20px;box-shadow:0 8px 30px rgba(0,0,0,.3)">
+    <div style="font-size:17px;font-weight:700;color:#202124">${first ? 'What is this device used for?' : 'Change what this device is used for'}</div>
+    <div style="font-size:12px;color:#5f6368;margin-top:4px">${first ? 'Choose once. You can change it later from the badge at the top.' : 'Only the workshop device sends the daily report.'}</div>
+    ${btn('reception', '🛎️', 'Reception', 'Receives cars and sends them to the workshop')}
+    ${btn('workshop', '🔧', 'Workshop', 'Foreman — accepts cars and sends the daily report')}
+    ${first ? '' : '<button type="button" onclick="closeRolePicker()" style="width:100%;margin-top:12px;padding:10px;background:none;border:none;color:#5f6368;font-size:13px;cursor:pointer">Cancel</button>'}
+  </div>`;
+  document.body.appendChild(m);
+}
+
+function updateRoleChip(count) {
+  const chip = document.getElementById('roleChip'); if (!chip) return;
+  const unset = (ROLE_SAVED !== 'workshop' && ROLE_SAVED !== 'reception');
+  chip.className = 'role-chip ' + (unset ? 'is-unset' : (isReception() ? 'is-reception' : ''));
+  document.getElementById('roleChipText').textContent = unset ? 'SET ROLE' : (isReception() ? 'RECEPTION' : 'WORKSHOP');
+  document.getElementById('roleChipCount').textContent = (!unset && !isReception() && count > 0) ? String(count) : '';
 }
 
 // The point where reception hands over: the next stage belongs to the workshop
@@ -2479,6 +2516,7 @@ function renderIncoming() {
   const w = waitingIncoming();
   card.style.display = w.length ? 'block' : 'none';
   document.getElementById('incomingCount').textContent = w.length;
+  updateRoleChip(w.length);
   document.getElementById('incomingList').innerHTML = w.map(x => {
     const t = new Date(x.receivedAt); const tm = isNaN(t) ? '' : t.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
     const jt = (JOB_TYPES.find(j => j.id === x.car.jobType) || {}).name || '';
@@ -2538,7 +2576,8 @@ async function lookupPrevVisitsServer(reg, el) {
 
 function startHandoff() {
   document.body.classList.toggle('role-reception', isReception());
-  const sel = document.getElementById('deviceRoleSel'); if (sel) sel.value = DEVICE_ROLE;
+  updateRoleChip(0);
+  if (ROLE_SAVED !== 'workshop' && ROLE_SAVED !== 'reception') openRolePicker();
   renderRecSent();
   flushOutbox();
   refreshIncoming(false);

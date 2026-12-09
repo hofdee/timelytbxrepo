@@ -429,6 +429,12 @@ function doGet(e) {
       return corsResponse({ ok: true, data: { opsGroupLink: cfg['Ops WhatsApp Group Link'] || '' } });
     }
 
+    // Unfinished cars the server knows about (for a device that opens without them).
+    if (action === 'open_cars') {
+      if (!verifyFormToken(params.token || '')) return corsResponse({ ok: false, error: 'Invalid form token' });
+      return corsResponse({ ok: true, data: getOpenCars_(parseInt(params.days || '14') || 14) });
+    }
+
     // Incoming cars (reception → workshop). Form token only.
     // Returns every Waiting car plus cars accepted in the last 3 days, so
     // reception can see "accepted by workshop" and the workshop can recover
@@ -1368,4 +1374,115 @@ function getAllData(ss) {
     config:   getSafeConfig(),
     timestamp: new Date().toISOString()
   };
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// OPEN CARS — rebuild unfinished cars from Vehicle History + Stage Transitions
+// A car is open when it is not collected, was seen in the last `days` days
+// and has not reached the last stage of its job. Only what the sheets hold can
+// be rebuilt: current stage, sign-offs, custodian/estimate and the event log.
+// ═══════════════════════════════════════════════════════════════════════
+function getOpenCars_(days) {
+  const ss = getSheet();
+  const tz = Session.getScriptTimeZone();
+  const normReg = v => (v || '').toString().toUpperCase().replace(/\s+/g, '');
+  const dstr = v => v instanceof Date ? Utilities.formatDate(v, tz, 'yyyy-MM-dd') : (v || '').toString().substring(0, 10);
+  const tstr = v => v instanceof Date ? Utilities.formatDate(v, tz, 'HH:mm') : (v || '').toString().substring(0, 5);
+  const table = (name, firstHeader) => {
+    const ws = ss.getSheetByName(name);
+    if (!ws || ws.getLastRow() < 2) return null;
+    const vals = ws.getDataRange().getValues();
+    let h = 0;
+    while (h < Math.min(3, vals.length) && (vals[h][0] || '').toString().trim() !== firstHeader) h++;
+    if (h >= Math.min(3, vals.length)) return null;
+    const idx = {}; vals[h].forEach((c, i) => { idx[(c || '').toString().trim().toLowerCase()] = i; });
+    return { rows: vals.slice(h + 1), idx };
+  };
+
+  const vh = table('Vehicle History', 'Reg #');
+  if (!vh) return [];
+  const g = getGarageConfig_(false);
+  const cutoff = Utilities.formatDate(new Date(Date.now() - days * 24 * 3600 * 1000), tz, 'yyyy-MM-dd');
+  const jobById = {}; (g.jobTypes || []).forEach(j => { jobById[j.id] = j; });
+  const knownStage = {}; (g.stages || []).forEach(st => { knownStage[st.id] = true; });
+
+  // 1. candidates from Vehicle History
+  const cand = {};
+  vh.rows.forEach(r => {
+    const reg = normReg(r[vh.idx['reg #']]);
+    if (!reg) return;
+    if ((r[vh.idx['collected']] || '').toString().trim().toLowerCase() === 'yes') return;
+    const last = dstr(r[vh.idx['last seen']]);
+    if (!last || last < cutoff) return;
+    const jt = (r[vh.idx['last job type']] || '').toString();
+    const stage = (r[vh.idx['last stage reached']] || '').toString();
+    if (!stage || !knownStage[stage]) return;
+    const job = jobById[jt];
+    if (job && job.stages && job.stages.length && job.stages[job.stages.length - 1] === stage) return; // journey finished
+    cand[reg] = { reg: (r[vh.idx['reg #']] || '').toString(), ownerName: (r[vh.idx['owner name']] || '').toString(),
+      ownerPhone: (r[vh.idx['owner phone']] || '').toString(), jobType: jt, currentStageId: stage,
+      job: (r[vh.idx['last job description']] || '').toString(), lastSeen: last,
+      stages: job && job.stages ? job.stages.slice() : null, isRework: !!(job && job.rework),
+      statusLog: [], signoffs: {}, stageCustodians: {}, stageEstimates: {}, _seen: [] };
+  });
+  const regs = Object.keys(cand);
+  if (!regs.length) return [];
+
+  // 2. events, sign-offs, custodian/estimate per stage from Stage Transitions
+  const stt = table('Stage Transitions', 'Day ID');
+  if (stt) {
+    const I = stt.idx;
+    stt.rows.forEach(r => {
+      const c = cand[normReg(r[I['reg #']])]; if (!c) return;
+      const stage = (r[I['stage']] || '').toString();
+      const ev = (r[I['event']] || '').toString();
+      const day = dstr(r[I['day of event']]) || dstr(r[I['date']]);
+      const time = tstr(r[I['timestamp']]);
+      if (ev === 'Sign-off recorded') {
+        const role = (r[I['signed by (role)']] || '').toString();
+        if (role && stage) {
+          (c.signoffs[stage] = c.signoffs[stage] || {})[role] = {
+            name: (r[I['signed by (name)']] || '').toString(), time: tstr(r[I['sign-off time']]) || time, day: day,
+            mode: (r[I['verification']] || '').toString().indexOf('Verified online') === 0 ? 'online' : 'restored' };
+        }
+      } else if (ev) {
+        c.statusLog.push({ time: time, day: day, event: ev, stage: stage });
+        if (stage && c._seen.indexOf(stage) < 0) c._seen.push(stage);
+      }
+      const cu = (r[I['custodian']] || '').toString(), es = (r[I['estimate (hrs)']] || '').toString();
+      if (stage && cu) c.stageCustodians[stage] = cu;
+      if (stage && es) c.stageEstimates[stage] = es;
+    });
+  }
+
+  // 3. rework details from the Rework Log (latest uncollected row per reg)
+  const rw = table('Rework Log', 'Day ID');
+  if (rw) {
+    rw.rows.forEach(r => {
+      const c = cand[normReg(r[rw.idx['reg #']])]; if (!c) return;
+      if ((r[rw.idx['collected']] || '').toString().trim().toLowerCase() === 'yes') return;
+      c.isRework = true;
+      c.reworkComplaint = (r[rw.idx['complaint']] || '').toString();
+      c.reworkSections = (r[rw.idx['responsible sections']] || '').toString().split(',').map(x => x.trim()).filter(Boolean);
+    });
+  }
+
+  // 4. finish each car
+  const out = [];
+  regs.forEach(reg => {
+    const c = cand[reg];
+    let stages = c.stages;
+    if (!stages) {   // job type no longer in config (custom flow): use the stages the car actually went through
+      stages = c._seen.slice(); if (stages.indexOf(c.currentStageId) < 0) stages.push(c.currentStageId); c.approx = true;
+    }
+    if (stages.indexOf(c.currentStageId) < 0) return;
+    c.stages = stages;
+    c.custodian = c.stageCustodians[c.currentStageId] || '';
+    c.estimate  = c.stageEstimates[c.currentStageId] || '';
+    c.statusLog = c.statusLog.slice(-200);
+    delete c._seen;
+    out.push(c);
+  });
+  return out;
 }

@@ -297,6 +297,7 @@ body:not(.role-reception) .rec-only { display:none !important; }
   <div class="section-divider" style="border-left-color:var(--blue)">
     <h3>🚗 Today's vehicles <span class="car-count" id="carCount">0</span></h3>
     <p>Add each vehicle — tap a card to update its stage and status throughout the day. Totals update automatically.</p>
+    <a class="ws-only" onclick="pullOpenCars(true)" style="display:inline-block;margin-top:6px;font-size:12px;color:#1a73e8;cursor:pointer">↻ Check the server for missing cars</a>
   </div>
 
   <!-- Search + Sync -->
@@ -2558,6 +2559,53 @@ function acceptIncoming(incomingId) {
   flushOutbox();
 }
 
+// ── Workshop: bring in unfinished cars the server knows but this device lacks ──
+// Runs once on the first open each day (and from the "Check the server" link).
+// Only the workshop device does this. Cars already here (any state) are skipped.
+async function pullOpenCars(manual) {
+  if (noDailySync()) { if (manual) showToast('Set this device to Workshop first'); return; }
+  const dashUrl = localStorage.getItem('ttw_dashUrl');
+  const token   = localStorage.getItem('ttw_formToken') || 'TTW2024';
+  const today   = document.getElementById('fDate').value;
+  if (!dashUrl || !today) { if (manual) showToast('Dashboard URL not set'); return; }
+  if (!manual && localStorage.getItem('ttw_openPullDay') === today) return;
+  if (_pullBusy) return; _pullBusy = true;
+  try {
+    const res = await fetchT(`${dashUrl}?action=open_cars&token=${encodeURIComponent(token)}&days=14`, 45000);
+    const j = await res.json();
+    if (!j.ok) { if (manual) showToast('Could not check: ' + (j.error || 'error')); return; }
+    await refreshIncoming(false);                       // so cars still waiting at the Incoming list are not doubled
+    const norm = r => (r || '').toString().toUpperCase().replace(/\s+/g, '');
+    const have = new Set(cars.map(c => norm(c.reg)));
+    waitingIncoming().forEach(x => have.add(norm(x.reg)));
+    let added = 0;
+    (j.data || []).forEach(x => {
+      const k = norm(x.reg); if (!k || have.has(k)) return;
+      if (!(x.stages || []).length || !x.stages.every(id => ALL_STAGES.some(s => s.id === id))) return;
+      have.add(k);
+      cars.push({
+        id: ++cid, reg: x.reg, ownerName: x.ownerName || '', ownerPhone: x.ownerPhone || '',
+        jobType: x.jobType, stages: x.stages, isRework: !!x.isRework,
+        reworkComplaint: x.reworkComplaint || '', reworkSections: x.reworkSections || [],
+        currentStageId: x.currentStageId, job: x.job || '', custodian: x.custodian || '', estimate: x.estimate || '', timeSpent: '',
+        stageEstimates: x.stageEstimates || {}, stageCustodians: x.stageCustodians || {},
+        statusLog: (x.statusLog || []).concat([{ time: now8(), day: today, event: 'Restored from the server (not on this device)', stage: x.currentStageId }]),
+        onHold: false, onHoldLog: [], signoffs: x.signoffs || {}, collapsed: true,
+        prevVisits: getPreviousVisits(x.reg), restored: true
+      });
+      added++;
+    });
+    localStorage.setItem('ttw_openPullDay', today);
+    if (added) {
+      renderCars(); recalcTotals(); updateProgress(); saveState(); markDirty();
+      showToast('✓ ' + added + ' unfinished vehicle' + (added > 1 ? 's' : '') + ' brought in from the server');
+    } else if (manual) showToast('No missing cars — this device is up to date');
+  } catch (e) {
+    if (manual) showToast(e && e.name === 'AbortError' ? 'Server is slow — try again shortly' : 'Could not reach the server');
+  } finally { _pullBusy = false; }
+}
+let _pullBusy = false;
+
 // Previous visits for reception (it has no local history): ask the server
 async function lookupPrevVisitsServer(reg, el) {
   const dashUrl = localStorage.getItem('ttw_dashUrl');
@@ -2581,8 +2629,9 @@ function startHandoff() {
   renderRecSent();
   flushOutbox();
   refreshIncoming(false);
+  if (ROLE_SAVED === 'workshop') setTimeout(() => pullOpenCars(false), 1500);
   setInterval(() => { refreshIncoming(false); flushOutbox(); }, 45000);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { refreshIncoming(false); flushOutbox(); } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { refreshIncoming(false); flushOutbox(); if (ROLE_SAVED === 'workshop') pullOpenCars(false); } });
   window.addEventListener('online', () => { flushOutbox(); refreshIncoming(false); });
 }
 

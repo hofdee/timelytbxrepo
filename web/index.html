@@ -197,6 +197,19 @@ to{opacity:.4}
 .wa-btn svg{flex-shrink:0}
 .wa-btn.customer:active{background:#1da84e}
 .wa-btn.wa-internal:active{background:#0e6b62}
+
+/* Reception / workshop split */
+body.role-reception .ws-only { display:none !important; }
+body:not(.role-reception) .rec-only { display:none !important; }
+.role-badge { display:inline-block; font-size:10px; font-weight:600; padding:2px 8px; border-radius:10px; background:#fff3e0; color:#e65100; margin-left:6px; vertical-align:middle }
+.inc-item { display:flex; align-items:center; gap:10px; padding:10px 0; border-bottom:1px solid #eee }
+.inc-item:last-child { border-bottom:none }
+.inc-main { flex:1; min-width:0 }
+.inc-reg { font-weight:700; font-size:15px; letter-spacing:.5px }
+.inc-sub { font-size:11px; color:#5f6368; margin-top:2px }
+.inc-btn { background:#1a73e8; color:#fff; border:none; border-radius:8px; padding:9px 14px; font-size:13px; font-weight:600; cursor:pointer; white-space:nowrap }
+.inc-state { font-size:11px; font-weight:600; padding:3px 9px; border-radius:10px; white-space:nowrap }
+.inc-wait { background:#fff3e0; color:#e65100 } .inc-ok { background:#e6f4ea; color:#1e8e3e } .inc-q { background:#fce8e6; color:#c0392b }
 </style>
 </head>
 <body>
@@ -208,7 +221,7 @@ to{opacity:.4}
     </div>
     <div>
       <div class="header-title">Timely Toolbox Workshop</div>
-      <div class="header-sub">Vehicle Journey Manager</div>
+      <div class="header-sub">Vehicle Journey Manager<span class="role-badge rec-only">RECEPTION</span></div>
     </div>
     <div class="header-right">
       <div class="header-day" id="hDay"></div>
@@ -222,20 +235,28 @@ to{opacity:.4}
 <div class="form-wrap">
   <p class="req-note">* Required</p>
 
+  <!-- RECEPTION HEADER -->
+  <div class="section-header-card rec-only">
+    <div class="inner">
+      <h2>Reception</h2>
+      <p>Receive each vehicle, get the Customer Service and Security sign-offs, then send it to the workshop.</p>
+    </div>
+  </div>
+
   <!-- HEADER -->
-  <div class="section-header-card">
+  <div class="section-header-card ws-only">
     <div class="inner">
       <h2>Morning check-in</h2>
       <p>Set the date and staff compliment, then manage today's vehicles below.</p>
     </div>
   </div>
 
-  <div class="q-card">
+  <div class="q-card ws-only">
     <div class="q-label">Date <span class="req">*</span></div>
     <input class="q-input" type="date" id="fDate" required>
   </div>
 
-  <div class="q-card">
+  <div class="q-card ws-only">
     <div class="q-label">Staff compliment <span class="req">*</span></div>
     <div id="staffRadioGroup">
       <label class="radio-opt"><input type="radio" name="staff" value="Full Board"><label>Full Board</label></label>
@@ -243,9 +264,27 @@ to{opacity:.4}
     </div>
   </div>
 
-  <div class="q-card" id="attendanceCard" style="display:none">
+  <div class="q-card ws-only" id="attendanceCard" style="display:none">
     <div class="q-label">Who's on duty today? <span class="req">*</span></div>
     <div id="attendanceList" style="display:flex;flex-direction:column;gap:4px"></div>
+  </div>
+
+  <!-- INCOMING FROM RECEPTION (workshop device) -->
+  <div class="q-card ws-only" id="incomingCard" style="display:none;border-left:4px solid #e65100">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
+      <div class="q-label" style="margin:0">📥 Incoming from reception <span class="car-count" id="incomingCount">0</span></div>
+      <button onclick="refreshIncoming(true)" style="background:none;border:none;color:#1a73e8;font-size:12px;cursor:pointer">Refresh</button>
+    </div>
+    <div id="incomingList"></div>
+  </div>
+
+  <!-- SENT TO WORKSHOP (reception device) -->
+  <div class="q-card rec-only" id="recSentCard" style="display:none;border-left:4px solid #1e8e3e">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
+      <div class="q-label" style="margin:0">📤 Sent to workshop</div>
+      <button onclick="refreshIncoming(true)" style="background:none;border:none;color:#1a73e8;font-size:12px;cursor:pointer">Refresh</button>
+    </div>
+    <div id="recSentList"></div>
   </div>
 
   <!-- VEHICLES -->
@@ -262,11 +301,11 @@ to{opacity:.4}
         <input id="carSearch" type="text" placeholder="Search reg, stage, status..." oninput="filterCars(this.value)"
           style="width:100%;padding:8px 10px 8px 30px;border:1px solid #dadce0;border-radius:6px;font-size:13px;outline:none;background:#f8f9fa;color:#202124">
       </div>
-      <button onclick="syncNow()" id="syncBtn" style="display:flex;align-items:center;gap:5px;padding:8px 12px;background:#e8f0fe;border:1px solid #c5d4f5;border-radius:6px;color:#1a73e8;font-size:12px;font-weight:500;cursor:pointer;white-space:nowrap">
+      <button onclick="syncNow()" id="syncBtn" class="ws-only" style="display:flex;align-items:center;gap:5px;padding:8px 12px;background:#e8f0fe;border:1px solid #c5d4f5;border-radius:6px;color:#1a73e8;font-size:12px;font-weight:500;cursor:pointer;white-space:nowrap">
         <svg width="13" height="13" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.5"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 11-2.12-9.36L23 10"/></svg>Sync
       </button>
     </div>
-    <div id="lastSyncedBar" style="font-size:10px;color:#9aa0a6;margin-top:5px;display:none">
+    <div id="lastSyncedBar" class="ws-only" style="font-size:10px;color:#9aa0a6;margin-top:5px;display:none">
       <span id="lastSyncedText"></span> · Auto-syncs every 10 min
     </div>
     <div id="filterInfo" style="font-size:11px;color:#5f6368;margin-top:6px;display:none"></div>
@@ -280,29 +319,29 @@ to{opacity:.4}
   </button>
 
   <!-- AUTO TOTALS -->
-  <div class="section-divider">
+  <div class="section-divider ws-only">
     <h3>📋 Carried forward + new jobs today</h3>
     <p>Auto-calculated from vehicles above — live totals per section</p>
   </div>
-  <div class="q-card">
+  <div class="q-card ws-only">
     <div class="metric-row" id="metricsAdd"></div>
   </div>
 
   <!-- END OF DAY -->
-  <div class="section-divider" style="border-left-color:var(--green)">
+  <div class="section-divider ws-only" style="border-left-color:var(--green)">
     <h3>🌙 End of day totals</h3>
     <p>Fill in at end of day</p>
   </div>
-  <div class="q-card">
+  <div class="q-card ws-only">
     <div class="q-label" style="font-size:12px;color:var(--text2);margin-bottom:10px">Total jobs completed today <span style="font-size:10px;color:#9aa0a6">— auto-calculated</span></div>
     <div class="metric-row" id="metricsDone"></div>
   </div>
-  <div class="q-card">
+  <div class="q-card ws-only">
     <div class="q-label" style="font-size:12px;color:var(--text2);margin-bottom:10px">Balance carried forward to tomorrow <span style="font-size:10px;color:#9aa0a6">— auto-calculated</span></div>
     <div class="metric-row" id="metricsBal"></div>
   </div>
 
-  <div class="q-card">
+  <div class="q-card ws-only">
     <div class="q-label">Comments / notes for the day</div>
     <textarea class="q-input" id="fComments" rows="3" placeholder="Any additional notes..." style="resize:vertical;padding:8px 0;font-family:inherit"></textarea>
   </div>
@@ -349,6 +388,14 @@ to{opacity:.4}
       <span class="autosave-msg" style="opacity:1;font-size:11px;color:#1e8e3e" id="urlIndicator" style="display:none"></span>
     </div>
     <div class="settings-body" id="sheetsBody">
+      <div style="margin-bottom:12px;padding:10px;background:#f8f9fa;border-radius:8px">
+        <div class="q-label" style="font-size:12px;margin-bottom:6px">This device is used at</div>
+        <select id="deviceRoleSel" onchange="setDeviceRole(this.value)" style="width:100%;padding:8px 10px;border:1px solid #dadce0;border-radius:6px;font-size:13px;background:#fff">
+          <option value="workshop">Workshop (foreman — accepts cars, sends the daily report)</option>
+          <option value="reception">Reception (receives cars, sends them to the workshop)</option>
+        </select>
+        <p style="font-size:11px;color:#5f6368;margin-top:6px">Only the workshop device sends the daily report. Reception can be a phone and a desktop at the same time.</p>
+      </div>
       <p style="font-size:12px;color:var(--text2);margin-bottom:10px">Paste your Google Apps Script URLs. Both are saved once on this device.</p>
       <div style="font-size:11px;font-weight:600;color:var(--text2);margin-bottom:4px">Apps Script 1 — Form submissions URL</div>
       <div style="display:flex;gap:8px;margin-bottom:4px">
@@ -376,7 +423,7 @@ to{opacity:.4}
   </div>
 
   <!-- SUBMIT -->
-  <div class="submit-area">
+  <div class="submit-area ws-only">
     <button class="btn-submit" onclick="submitForm()">
       <svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>Submit day's report
     </button>
@@ -576,7 +623,7 @@ function applyGarageConfig(g) {
   _genTemplateKeys.length = 0;
 
   g.stages.forEach(s => {
-    ALL_STAGES.push({ id: s.id, label: s.label, short: s.short, chargehand: s.chargehand || null, color: s.color || '' });
+    ALL_STAGES.push({ id: s.id, label: s.label, short: s.short, chargehand: s.chargehand || null, color: s.color || '', owner: s.owner || (s.id === 'reception' ? 'reception' : 'workshop') });
     STAGE_SIGNOFFS[s.id] = s.signoffs || [];
     if (s.department) STAGE_DEPARTMENT[s.id] = s.department;
     // Message templates from the sheet
@@ -730,6 +777,7 @@ function stageStatus(car, stageId) {
   return 'upcoming';
 }
 function stageObj(id) { return ALL_STAGES.find(s => s.id === id); }
+function stageOwner(id) { const s = stageObj(id); return s ? (s.owner || 'workshop') : 'workshop'; }
 
 // ═══════════════════════════════════════════════════════════════════════
 // AUTO TOTALS
@@ -859,6 +907,7 @@ function selectJobType(jtId) {
       } else {
         prevEl.style.display = 'block';
         prevEl.textContent = 'No previous visit found for this reg number.';
+        if (isReception()) lookupPrevVisitsServer(reg, prevEl);
       }
     }
     // Add confirm button
@@ -969,6 +1018,7 @@ function canSignAs(p, required) {
 // or the vehicle's Estimate (hrs) field both count.
 function signoffPrereqs(c) {
   const stage = currentStage(c);
+  if (!stage.chargehand) return { ok: true, missing: [], stage };   // reception etc. have no custodian/estimate
   const est = parseFloat(((c.stageEstimates||{})[c.currentStageId]) || c.estimate || '');
   const missing = [];
   if (!c.custodian) missing.push('Custodian');
@@ -1196,8 +1246,24 @@ async function validatePin() {
   }
 }
 
+// Sign-offs still needed at a stage. When the workshop accepts a car from
+// reception, the roles that already signed at reception (Customer Service,
+// Security) are not asked again at the first workshop stage.
+function requiredRoles(c, sid) {
+  sid = sid || c.currentStageId;
+  let req = STAGE_SIGNOFFS[sid] || [];
+  if (c.handoff && c.handoff.stage === sid) {
+    const signed = {};
+    Object.keys(c.signoffs || {}).forEach(k => {
+      if (stageOwner(k) === 'reception') Object.keys(c.signoffs[k]).forEach(r => { signed[r] = 1; });
+    });
+    req = req.filter(r => !signed[r]);
+  }
+  return req;
+}
+
 function allSigned(c) {
-  const required = STAGE_SIGNOFFS[c.currentStageId] || [];
+  const required = requiredRoles(c);
   if (!required.length) return true;
   const done = c.signoffs?.[c.currentStageId] || {};
   return required.every(r => done[r]);
@@ -1397,7 +1463,7 @@ function renderStageDetail(c) {
   const isLast  = isLastStage(c);
   const next    = nextStageId(c);
   const nextStg = next ? stageObj(next) : null;
-  const required = STAGE_SIGNOFFS[c.currentStageId] || [];
+  const required = requiredRoles(c);
   const stageSO  = c.signoffs?.[c.currentStageId] || {};
   const signed   = allSigned(c);
 
@@ -1492,7 +1558,13 @@ function renderStageDetail(c) {
     }
 
     // Advance — only if signed (or no signoffs required)
-    if (!isLast) {
+    if (isHandoffPoint(c)) {
+      html += `<button class="btn-advance" onclick="sendToWorkshop(${c.id})"
+        style="${signed ? '' : 'opacity:.45;cursor:not-allowed'}"
+        ${signed ? '' : 'disabled title="Complete the sign-offs first"'}>
+        📤 Send to workshop
+      </button>`;
+    } else if (!isLast) {
       const canAdvance = signed;
       html += `<button class="btn-advance" onclick="advanceStage(${c.id})"
         style="${canAdvance ? '' : 'opacity:.45;cursor:not-allowed'}"
@@ -2083,6 +2155,7 @@ function scheduleRetry() {
 }
 
 async function sendToSheet(payload, successMsg) {
+  if (isReception()) return false;   // only the workshop device sends the daily report
   const url = localStorage.getItem('ttw_sheetUrl');
   if (!url) { showToast('No Sheets URL — open settings'); togglePanel('sheetsBody'); return false; }
   if (_syncBusy) {
@@ -2117,6 +2190,7 @@ async function sendToSheet(payload, successMsg) {
 
 // Resend any earlier day's data that never got through
 async function flushQueue() {
+  if (isReception()) return;
   const url = localStorage.getItem('ttw_sheetUrl');
   if (!url || _flushBusy) return;
   _flushBusy = true;
@@ -2156,6 +2230,7 @@ function updateLastSynced() {
 }
 
 function syncNow() {
+  if (isReception()) return;
   const date = document.getElementById('fDate').value;
   if (!date) { showToast('Fill in date first'); return; }
   const btn = document.getElementById('syncBtn');
@@ -2167,6 +2242,7 @@ function syncNow() {
 // otherwise a heartbeat every 10 minutes. Also fires the moment the phone reconnects.
 let _syncTick = 0;
 function backgroundSync(force) {
+  if (isReception()) return;
   flushQueue();
   const date = document.getElementById('fDate').value;
   const staff = document.querySelector('input[name="staff"]:checked')?.value || '';
@@ -2190,6 +2266,7 @@ function startAutoSync() {
 }
 
 function submitForm() {
+  if (isReception()) return;
   const date  = document.getElementById('fDate').value;
   const staff = document.querySelector('input[name="staff"]:checked')?.value || '';
   if (!date)  { showToast('Fill in the date'); document.getElementById('fDate').focus(); return; }
@@ -2266,6 +2343,211 @@ document.getElementById('customStageList').addEventListener('change', function()
 });
 
 // ═══════════════════════════════════════════════════════════════════════
+// RECEPTION ↔ WORKSHOP HANDOFF
+// Reception receives the car and gets the reception sign-offs, then sends it
+// to the "Incoming" list. The workshop device accepts it (the car then
+// appears in its list) and signs the handover. Only the workshop device sends
+// the daily report, so two devices never overwrite each other's day.
+// ═══════════════════════════════════════════════════════════════════════
+const DEVICE_ROLE = (localStorage.getItem('ttw_deviceRole') === 'reception') ? 'reception' : 'workshop';
+const OUTBOX_KEY  = 'ttw_outbox';      // handoff / accept messages not yet confirmed by the server
+const SENT_KEY    = 'ttw_recSent';     // reception: cars sent, with their last known state
+const ACCEPTED_KEY= 'ttw_acceptedInc'; // workshop: incoming ids already imported
+let _incoming = [];                    // last list from the server
+let _outboxBusy = false, _outboxTimer = null, _outboxStep = 0;
+
+function isReception() { return DEVICE_ROLE === 'reception'; }
+function setDeviceRole(v) {
+  if (v === DEVICE_ROLE) return;
+  if (cars.length && !confirm('Switching this device changes what it shows. Vehicles already on it stay saved. Continue?')) {
+    document.getElementById('deviceRoleSel').value = DEVICE_ROLE; return;
+  }
+  localStorage.setItem('ttw_deviceRole', v === 'reception' ? 'reception' : 'workshop');
+  location.reload();
+}
+
+// The point where reception hands over: the next stage belongs to the workshop
+function isHandoffPoint(c) {
+  if (!isReception() || c.collected) return false;
+  if (stageOwner(c.currentStageId) !== 'reception') return false;
+  const n = nextStageId(c);
+  return !n || stageOwner(n) !== 'reception';
+}
+
+function _jload(k, d) { try { return JSON.parse(localStorage.getItem(k) || 'null') || d; } catch(e) { return d; } }
+function _jsave(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e) {} }
+
+// ── Reception: send a car ──
+function sendToWorkshop(id) {
+  const c = cars.find(x => x.id === id); if (!c) return;
+  if (!allSigned(c)) { showToast('Complete the sign-offs first'); return; }
+  if (!c.reg) { showToast('Enter the registration number first'); return; }
+  const incomingId = (c.reg.replace(/\s+/g,'') + '-' + Date.now().toString(36)).toUpperCase();
+  logEvent(c, 'Sent to workshop');
+  const rec = {
+    reg: c.reg, ownerName: c.ownerName || '', ownerPhone: c.ownerPhone || '',
+    customer: c.ownerName || '', phone: c.ownerPhone || '',
+    jobType: c.jobType, stages: c.stages, isRework: !!c.isRework,
+    reworkComplaint: c.reworkComplaint || '', reworkSections: c.reworkSections || [],
+    job: c.job || '', estimate: c.estimate || '', stageEstimates: c.stageEstimates || {},
+    statusLog: c.statusLog || [], signoffs: c.signoffs || {},
+    lastReceptionStage: c.currentStageId
+  };
+  const cs = (c.signoffs && c.signoffs[c.currentStageId]) || {};
+  const by = Object.keys(cs).map(r => cs[r].name).filter(Boolean).join(', ');
+  const outbox = _jload(OUTBOX_KEY, []);
+  outbox.push({ kind:'submit', id: incomingId, payload: { action:'incoming_submit', incoming_id: incomingId,
+    received_at: new Date().toISOString(), received_by: by, car: rec }, queuedAt: Date.now() });
+  _jsave(OUTBOX_KEY, outbox);
+  const sent = _jload(SENT_KEY, []);
+  sent.unshift({ id: incomingId, reg: c.reg, owner: c.ownerName || '', at: Date.now(), state: 'Queued' });
+  _jsave(SENT_KEY, sent.slice(0, 40));
+  cars = cars.filter(x => x.id !== id);   // it now lives in the Incoming list
+  renderCars(); saveState(); renderRecSent();
+  showToast('📤 ' + rec.reg + ' sent to workshop');
+  flushOutbox();
+}
+
+// ── Outbox: resend until the server confirms ──
+async function flushOutbox() {
+  const url = localStorage.getItem('ttw_sheetUrl');
+  if (!url || _outboxBusy) return;
+  _outboxBusy = true;
+  try {
+    let box = _jload(OUTBOX_KEY, []);
+    const keep = [];
+    for (let i = 0; i < box.length; i++) {
+      const r = await postPayload(url, box[i].payload);
+      if (r.ok) {
+        if (box[i].kind === 'submit') {
+          const sent = _jload(SENT_KEY, []); const it = sent.find(x => x.id === box[i].id);
+          if (it && it.state === 'Queued') { it.state = 'Waiting'; _jsave(SENT_KEY, sent); }
+        }
+      } else { keep.push(...box.slice(i)); break; }
+    }
+    // keep anything added while we were sending
+    const now = _jload(OUTBOX_KEY, []);
+    const sentIds = new Set(box.map(b => b.id + b.kind));
+    const added = now.filter(b => !sentIds.has(b.id + b.kind));
+    _jsave(OUTBOX_KEY, keep.concat(added));
+    if (keep.length) { _outboxStep++; clearTimeout(_outboxTimer); _outboxTimer = setTimeout(flushOutbox, [8000,20000,60000][Math.min(_outboxStep-1,2)]); }
+    else _outboxStep = 0;
+  } finally { _outboxBusy = false; renderRecSent(); renderIncoming(); }
+}
+
+// ── Poll the server for incoming cars / their status ──
+async function refreshIncoming(manual) {
+  const dashUrl = localStorage.getItem('ttw_dashUrl');
+  const token   = localStorage.getItem('ttw_formToken') || 'TTW2024';
+  if (!dashUrl) { if (manual) showToast('Dashboard URL not set'); return; }
+  try {
+    const res = await fetchT(`${dashUrl}?action=incoming_list&token=${encodeURIComponent(token)}`, 25000);
+    const j = await res.json();
+    if (!j.ok) { if (manual) showToast('Could not load: ' + (j.error || 'error')); return; }
+    _incoming = j.data || [];
+    if (isReception()) {
+      const sent = _jload(SENT_KEY, []);
+      const byId = {}; _incoming.forEach(x => byId[x.id] = x);
+      sent.forEach(it => { const x = byId[it.id]; if (x) { it.state = x.status === 'Accepted' ? 'Accepted' : 'Waiting'; it.by = x.acceptedBy || ''; it.acc = x.acceptedAt || ''; } });
+      _jsave(SENT_KEY, sent);
+      renderRecSent();
+    } else renderIncoming();
+    if (manual) showToast('✓ Updated');
+  } catch(e) { if (manual) showToast('No connection — try again'); }
+}
+
+function renderRecSent() {
+  const card = document.getElementById('recSentCard'); if (!card) return;
+  const cutoff = Date.now() - 3*24*3600*1000;
+  const sent = _jload(SENT_KEY, []).filter(x => x.at > cutoff);
+  card.style.display = sent.length ? 'block' : 'none';
+  document.getElementById('recSentList').innerHTML = sent.map(x => {
+    const cls = x.state === 'Accepted' ? 'inc-ok' : x.state === 'Queued' ? 'inc-q' : 'inc-wait';
+    const lbl = x.state === 'Accepted' ? '✓ Accepted' : x.state === 'Queued' ? 'Not sent yet' : 'Waiting for workshop';
+    const sub = x.state === 'Accepted' ? ('by ' + (x.by || 'workshop')) : x.state === 'Queued' ? 'Will send as soon as there is signal' : new Date(x.at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+    return `<div class="inc-item"><div class="inc-main"><div class="inc-reg">${x.reg}</div><div class="inc-sub">${x.owner ? x.owner + ' · ' : ''}${sub}</div></div><span class="inc-state ${cls}">${lbl}</span></div>`;
+  }).join('');
+}
+
+// ── Workshop: list + accept ──
+function waitingIncoming() {
+  const done = new Set(_jload(ACCEPTED_KEY, []));
+  return _incoming.filter(x => x.status === 'Waiting' && x.car && !done.has(x.id) && !cars.some(c => c.incomingId === x.id));
+}
+function renderIncoming() {
+  const card = document.getElementById('incomingCard'); if (!card || isReception()) return;
+  const w = waitingIncoming();
+  card.style.display = w.length ? 'block' : 'none';
+  document.getElementById('incomingCount').textContent = w.length;
+  document.getElementById('incomingList').innerHTML = w.map(x => {
+    const t = new Date(x.receivedAt); const tm = isNaN(t) ? '' : t.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+    const jt = (JOB_TYPES.find(j => j.id === x.car.jobType) || {}).name || '';
+    return `<div class="inc-item"><div class="inc-main"><div class="inc-reg">${x.reg}${x.car.isRework ? ' <span class="rework-badge">REWORK</span>' : ''}</div>
+      <div class="inc-sub">${x.customer ? x.customer + ' · ' : ''}${jt}${tm ? ' · received ' + tm : ''}</div></div>
+      <button class="inc-btn" onclick="acceptIncoming('${x.id}')">Accept</button></div>`;
+  }).join('');
+}
+
+function acceptIncoming(incomingId) {
+  const x = _incoming.find(i => i.id === incomingId); if (!x || !x.car) return;
+  if (cars.some(c => c.incomingId === incomingId)) { renderIncoming(); return; }
+  const r = x.car;
+  const stages = r.stages || [];
+  let first = stages.find(id => stageOwner(id) !== 'reception');
+  if (!first) first = stages[stages.length - 1];
+  const id = ++cid;
+  const day = document.getElementById('fDate').value;
+  const log = (r.statusLog || []).slice();
+  log.push({ time: now8(), day, event: 'Accepted by workshop from reception', stage: first });
+  cars.push({
+    id, reg: r.reg, ownerName: r.ownerName || '', ownerPhone: r.ownerPhone || '',
+    jobType: r.jobType, stages, isRework: !!r.isRework,
+    reworkComplaint: r.reworkComplaint || '', reworkSections: r.reworkSections || [],
+    currentStageId: first, job: r.job || '', custodian: '', estimate: r.estimate || '', timeSpent: '',
+    stageEstimates: r.stageEstimates || {},
+    statusLog: log, onHold: false, onHoldLog: [],
+    signoffs: r.signoffs || {}, collapsed: false,
+    prevVisits: getPreviousVisits(r.reg),
+    incomingId, handoff: { stage: first, incomingId }
+  });
+  const done = _jload(ACCEPTED_KEY, []); done.push(incomingId); _jsave(ACCEPTED_KEY, done.slice(-200));
+  const box = _jload(OUTBOX_KEY, []);
+  box.push({ kind:'accept', id: incomingId, payload: { action:'incoming_accept', incoming_id: incomingId,
+    accepted_at: new Date().toISOString(), accepted_by: '' }, queuedAt: Date.now() });
+  _jsave(OUTBOX_KEY, box);
+  renderCars(); recalcTotals(); updateProgress(); saveState(); renderIncoming();
+  showToast('✓ ' + r.reg + ' accepted — now sign the handover');
+  flushOutbox();
+}
+
+// Previous visits for reception (it has no local history): ask the server
+async function lookupPrevVisitsServer(reg, el) {
+  const dashUrl = localStorage.getItem('ttw_dashUrl');
+  const token   = localStorage.getItem('ttw_formToken') || 'TTW2024';
+  if (!dashUrl || !reg || !el) return;
+  try {
+    const res = await fetchT(`${dashUrl}?action=vehicle_lookup&token=${encodeURIComponent(token)}&reg=${encodeURIComponent(reg)}`, 20000);
+    const j = await res.json();
+    if (j.ok && j.data && j.data.length) {
+      const last = j.data[j.data.length - 1];
+      el.style.display = 'block';
+      el.innerHTML = '<b>Previous visit found:</b> ' + Object.keys(last).slice(0, 6).map(k => last[k]).filter(Boolean).join(' — ');
+    }
+  } catch(e) {}
+}
+
+function startHandoff() {
+  document.body.classList.toggle('role-reception', isReception());
+  const sel = document.getElementById('deviceRoleSel'); if (sel) sel.value = DEVICE_ROLE;
+  renderRecSent();
+  flushOutbox();
+  refreshIncoming(false);
+  setInterval(() => { refreshIncoming(false); flushOutbox(); }, 45000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { refreshIncoming(false); flushOutbox(); } });
+  window.addEventListener('online', () => { flushOutbox(); refreshIncoming(false); });
+}
+
+// ═══════════════════════════════════════════════════════════════════════
 // INIT
 // ═══════════════════════════════════════════════════════════════════════
 const now = new Date();
@@ -2308,6 +2590,7 @@ renderStaffTags();
 restoreState();
 updateProgress();
 startAutoSync();
+startHandoff();
 // Restore last synced time
 const _ls = localStorage.getItem('ttw_lastSynced');
 if (_ls) {

@@ -17,7 +17,7 @@ The two scripts are **separate Apps Script projects**. Never put both in one pro
 ## Vercel (pages)
 1. vercel.com → Add New → Project → import this repo.
 2. Framework Preset: **Other**. Build command: *none*. Output directory: `web` (already set in `vercel.json`).
-3. Every push to `main` redeploys. Pages are at `/workshop_form.html`, `/workshop_dashboard.html`, `/workshop_finance.html`, `/workshop_hr.html`.
+3. Every push to `main` redeploys. Pages are at `/` (the foreman form, `web/index.html`), `/workshop_dashboard.html`, `/workshop_finance.html`, `/workshop_hr.html`.
 4. Another garage = another Vercel project from the same repo (their script URLs are typed into the app's settings, not the code).
 
 ## Apps Script (scripts)

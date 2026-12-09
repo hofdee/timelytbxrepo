@@ -56,7 +56,7 @@ function getConfig() {
 // Identical copy lives in BOTH scripts (they share no code).
 // ═══════════════════════════════════════════════════════════════════════
 const GARAGE_CACHE_KEY_ = 'ttw_garage_cfg_v1';
-const STAGE_HEADERS_ = ['Stage ID','Stage Name','Short Code','Section','Summary Code','Department','Chargehand Role','Sign-off Roles','Colour','Customer Message','Ops Message'];
+const STAGE_HEADERS_ = ['Stage ID','Stage Name','Short Code','Section','Summary Code','Department','Chargehand Role','Sign-off Roles','Colour','Customer Message','Ops Message','Owned By'];
 const JOBTYPE_HEADERS_ = ['Job Type ID','Job Type Name','Stages','Kind'];
 const DEFAULT_GARAGE_SETTINGS_ = [
   ['Currency Symbol','$'], ['Country Dialing Code','263'],
@@ -99,6 +99,8 @@ const DEFAULT_STAGES_ = [
   ['collection','Collection Bay','COL','','','','','','#4caf50','',
     _OPS('Collection Bay — vehicle collected by owner')]
 ];
+// Owned By (last column): 'Reception' = done at the reception desk, everything else = workshop.
+DEFAULT_STAGES_.forEach(r => { r[11] = (r[0] === 'reception') ? 'Reception' : ''; });
 const _FULL_FLOW = 'reception, handover, sf, pb, paint, polish, detailing, wash_repair, collection';
 const DEFAULT_JOBTYPES_ = [
   ['full_pb','Full Panel Beat & Respray','reception, handover, sf, pb, paint, polish, detailing, wash_repair, collection',''],
@@ -174,9 +176,14 @@ function buildGarageConfig_(cfg, stageRows, jtRows, source) {
       section: r['section']||'', code: r['summary code']||'',
       department: dept, chargehand: ch,
       signoffs: splitList_(r['sign-off roles']), color: r['colour'] || r['color'] || '',
-      customerMsg: r['customer message']||'', opsMsg: r['ops message']||''
+      customerMsg: r['customer message']||'', opsMsg: r['ops message']||'',
+      owner: /^reception/i.test(r['owned by']||'') ? 'reception' : 'workshop'
     });
   });
+  // Sheets made before the "Owned By" column existed: the stage with id
+  // 'reception' is the reception desk's (so existing garages keep working).
+  const hasOwnerCol = stageRows.length && ('owned by' in stageRows[0]);
+  if (!hasOwnerCol) stages.forEach(s => { if (s.id === 'reception') s.owner = 'reception'; });
   const jobTypes = [];
   const jseen = {};
   jtRows.forEach(r => {
@@ -239,7 +246,19 @@ function setupGarageConfig() {
     widths.forEach((w, i) => ws.setColumnWidth(i + 1, w));
     ws.getRange(2, 1, rows.length, headers.length).setWrap(true).setVerticalAlignment('top');
   };
-  mk('Stages', STAGE_HEADERS_, DEFAULT_STAGES_, [110,190,70,170,90,170,230,330,80,330,330]);
+  mk('Stages', STAGE_HEADERS_, DEFAULT_STAGES_, [110,190,70,170,90,170,230,330,80,330,330,110]);
+  // Existing Stages sheet from before the reception/workshop split: add the Owned By column
+  const stSheet = ss.getSheetByName('Stages');
+  if (stSheet) {
+    const hv = stSheet.getRange(1, 1, 1, Math.max(stSheet.getLastColumn(), 1)).getValues()[0].map(x => (x||'').toString().trim().toLowerCase());
+    if (hv.indexOf('owned by') < 0) {
+      const col = hv.length + 1;
+      stSheet.getRange(1, col).setValue('Owned By').setFontWeight('bold').setBackground('#1A3C5E').setFontColor('#ffffff');
+      const idCol = hv.indexOf('stage id') + 1 || 1;
+      const ids = stSheet.getRange(2, idCol, Math.max(stSheet.getLastRow() - 1, 1), 1).getValues();
+      stSheet.getRange(2, col, ids.length, 1).setValues(ids.map(r => [(r[0]||'').toString().trim() === 'reception' ? 'Reception' : '']));
+    }
+  }
   mk('Job Types', JOBTYPE_HEADERS_, DEFAULT_JOBTYPES_, [110,230,520,90]);
 
   let cw = ss.getSheetByName('Config');
@@ -408,6 +427,57 @@ function doGet(e) {
       }
       const cfg = getConfig();
       return corsResponse({ ok: true, data: { opsGroupLink: cfg['Ops WhatsApp Group Link'] || '' } });
+    }
+
+    // Incoming cars (reception → workshop). Form token only.
+    // Returns every Waiting car plus cars accepted in the last 3 days, so
+    // reception can see "accepted by workshop" and the workshop can recover
+    // its list on a new device.
+    if (action === 'incoming_list') {
+      if (!verifyFormToken(params.token || '')) return corsResponse({ ok: false, error: 'Invalid form token' });
+      const ws = getSheet().getSheetByName('Incoming');
+      const out = [];
+      if (ws && ws.getLastRow() > 1) {
+        const rows = ws.getRange(2, 1, ws.getLastRow() - 1, 11).getValues();
+        const cutoff = Date.now() - 3 * 24 * 3600 * 1000;
+        rows.forEach(r => {
+          const status = (r[7] || '').toString();
+          const when = Date.parse(r[8] || r[1]) || 0;
+          if (status === 'Waiting' || when >= cutoff) {
+            let car = null; try { car = JSON.parse(r[10]); } catch (x) {}
+            out.push({ id: r[0].toString(), receivedAt: (r[1] instanceof Date ? r[1].toISOString() : r[1]).toString(),
+              reg: r[2], customer: r[3], status: status, acceptedAt: (r[8] instanceof Date ? r[8].toISOString() : (r[8]||'')).toString(),
+              acceptedBy: r[9], car: car });
+          }
+        });
+      }
+      return corsResponse({ ok: true, data: out });
+    }
+
+    // Previous visits for a registration (reception has no local history).
+    if (action === 'vehicle_lookup') {
+      if (!verifyFormToken(params.token || '')) return corsResponse({ ok: false, error: 'Invalid form token' });
+      const reg = (params.reg || '').toString().replace(/\s+/g, '').toUpperCase();
+      const out = [];
+      if (reg) {
+        ['Vehicle History'].forEach(name => {
+          const ws = getSheet().getSheetByName(name);
+          if (!ws || ws.getLastRow() < 2) return;
+          const vals = ws.getDataRange().getValues();
+          let h = 0; while (h < vals.length - 1 && vals[h].map(x => (x||'').toString().toLowerCase()).indexOf('reg') < 0 &&
+            vals[h].map(x => (x||'').toString().toLowerCase()).join('|').indexOf('reg') < 0) h++;
+          const head = vals[h].map(x => (x||'').toString());
+          const ri = head.findIndex(x => /reg/i.test(x));
+          if (ri < 0) return;
+          for (let i = h + 1; i < vals.length; i++) {
+            if ((vals[i][ri]||'').toString().replace(/\s+/g, '').toUpperCase() === reg) {
+              const o = {}; head.forEach((k, j) => { const v = vals[i][j]; o[k] = v instanceof Date ? v.toISOString() : v; });
+              out.push(o);
+            }
+          }
+        });
+      }
+      return corsResponse({ ok: true, data: out.slice(-5) });
     }
 
     // Offline sign-off pack — per person: salt + verifier (a scrambled check

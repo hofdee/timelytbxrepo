@@ -30,6 +30,7 @@ Changes to Config/Stages/Job Types reach the pages within about 5 minutes (the s
 | Stage ID | short unique code, no spaces (e.g. `service`). Don't change once jobs exist |
 | Stage Name | shown on the form and dashboard |
 | Short Code | 2–4 letters shown in job-type chains |
+| Owned By | `Reception` = this stage is done at the reception desk (the reception device sends the car on after it). Blank = workshop. Older sheets without this column treat the stage with ID `reception` as Reception |
 | Section | groups stages for the daily totals boxes, the dashboard bars and trend columns. Blank = not counted. Stages sharing a Section name are counted together |
 | Summary Code | short prefix for the Done/Bal columns in Daily Summary (e.g. `SV` → "SV Done"). Blank = uses the Section name |
 | Department | the team for this stage. Must match the Department column in the staff table. Used for the custodian list, who can sign, and rework "responsible section". Blank = no team (e.g. reception) |
@@ -56,3 +57,11 @@ Roles must match the Stages sheet text exactly (Sign-off Roles / Chargehand Role
 - Changing stage IDs while vehicles are in the workshop will confuse those vehicles — change names/roles freely, IDs only between busy periods.
 - The Daily Summary sheet adds columns on the right for any new Section; existing columns are matched by name.
 - Rework/on-hold messages to customers are still fixed wording in the form (they are not per-stage).
+
+
+## Reception and workshop on separate devices (optional)
+In the form's settings, **This device is used at** chooses Workshop or Reception on each device (reception can be a phone and a desktop at once).
+- Reception adds the car, gets the reception sign-offs (e.g. Customer Service and Security) and taps **Send to workshop**. It appears on the **Incoming** sheet and in the foreman's Incoming list.
+- The workshop device taps **Accept**; the car enters its list at the first workshop stage. Sign-offs already given at reception are not asked again; the rest (e.g. Foreman, Senior Chargehand) are signed there.
+- Only the workshop device sends the daily report, so devices never overwrite each other. A garage with one device just leaves the setting on Workshop.
+- Both Apps Scripts must be redeployed (New version) for this. The `Incoming` sheet is created automatically; run **setupGarageConfig** once on an existing sheet to add the Owned By column.

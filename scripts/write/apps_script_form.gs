@@ -894,6 +894,7 @@ function writeStageTransitions(ss, data) {
 
   // Delete existing rows for this day_id
   deleteRowsByCol(ws, 0, data.day_id);
+  const outRows = [];
 
   (data.vehicles || []).forEach(v => {
     const statusLog = v.statusLog || [];
@@ -907,7 +908,7 @@ function writeStageTransitions(ss, data) {
     // Write one row per log event
     statusLog.forEach(entry => {
       const rowStage = entry.stage || v.currentStageId;
-      ws.appendRow([
+      outRows.push([
         data.day_id, data.date,
         v.reg, v.ownerName||'', v.ownerPhone||'',
         v.jobType||'', v.isRework ? 'Yes':'No',
@@ -922,7 +923,7 @@ function writeStageTransitions(ss, data) {
     // Write sign-off rows — one per sign-off per stage
     Object.entries(v.signoffs || {}).forEach(([stageId, roles]) => {
       Object.entries(roles).forEach(([role, so]) => {
-        ws.appendRow([
+        outRows.push([
           data.day_id, data.date,
           v.reg, v.ownerName||'', v.ownerPhone||'',
           v.jobType||'', v.isRework ? 'Yes':'No',
@@ -936,6 +937,7 @@ function writeStageTransitions(ss, data) {
       });
     });
   });
+  appendRows_(ws, outRows);
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -956,6 +958,13 @@ function writeVehicleHistory(ss, data) {
   }
 
   const allData = ws.getDataRange().getValues();
+  const idxOf = {};                          // reg -> index in allData
+  for (let i = 1; i < allData.length; i++) {
+    const k = (allData[i][0]||'').toString().toUpperCase().replace(/\s+/g,'');
+    if (k && !(k in idxOf)) idxOf[k] = i;
+  }
+  let minChanged = -1, maxChanged = -1;
+  const newRows = [];
 
   (data.vehicles || []).forEach(v => {
     if (!v.reg) return;
@@ -970,20 +979,15 @@ function writeVehicleHistory(ss, data) {
       });
     });
 
-    let rowIdx = -1;
-    for (let i = 1; i < allData.length; i++) {
-      if ((allData[i][0]||'').toString().toUpperCase().replace(/\s+/g,'') === reg) {
-        rowIdx = i + 1; break;
-      }
-    }
-
-    if (rowIdx > 0) {
-      const ex       = allData[rowIdx-1];
+    if (reg in idxOf) {
+      const i  = idxOf[reg];
+      const ex = allData[i];
+      while (ex.length < 14) ex.push('');
       const visits   = parseInt(ex[3]||'0') + 1;
       const reworks  = parseInt(ex[4]||'0') + (v.isRework ? 1 : 0);
       const prevHist = ex[12]||'';
       const prevSO   = ex[13]||'';
-      ws.getRange(rowIdx, 1, 1, 14).setValues([[
+      const upd = [
         v.reg, v.ownerName||ex[1], v.ownerPhone||ex[2],
         visits, reworks,
         ex[5]||data.date, data.date,
@@ -991,9 +995,12 @@ function writeVehicleHistory(ss, data) {
         v.job||'', v.collected?'Yes':'No', v.collectedAt||'',
         prevHist + (prevHist?' ||| ':'') + `[${data.date}] ` + stageHistory,
         prevSO   + (prevSO  ?' ||| ':'') + signoffStr.join(' || ')
-      ]]);
+      ];
+      for (let c = 0; c < 14; c++) ex[c] = upd[c];
+      if (minChanged < 0 || i < minChanged) minChanged = i;
+      if (i > maxChanged) maxChanged = i;
     } else {
-      ws.appendRow([
+      newRows.push([
         v.reg, v.ownerName||'', v.ownerPhone||'',
         1, v.isRework?1:0,
         data.date, data.date,
@@ -1004,6 +1011,13 @@ function writeVehicleHistory(ss, data) {
       ]);
     }
   });
+
+  // One write for the span of updated rows, one write for all new rows
+  if (minChanged > 0) {
+    const block = allData.slice(minChanged, maxChanged + 1).map(r => r.slice(0, 14));
+    ws.getRange(minChanged + 1, 1, block.length, 14).setValues(block);
+  }
+  appendRows_(ws, newRows);
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -1024,6 +1038,7 @@ function writeReworkLog(ss, data) {
   }
 
   deleteRowsByCol(ws, 0, data.day_id);
+  const rwRows = [];
 
   (data.vehicles||[]).filter(v => v.isRework).forEach(v => {
     const stageHist = (v.statusLog||[]).map(e=>`[${e.time}] ${e.event}`).join(' | ');
@@ -1033,7 +1048,7 @@ function writeReworkLog(ss, data) {
     });
     const prevVisit = (v.prevVisits||[]).slice(-1)[0];
 
-    ws.appendRow([
+    rwRows.push([
       data.day_id, data.date,
       v.reg, v.ownerName||'', v.ownerPhone||'',
       v.reworkComplaint||'',
@@ -1046,6 +1061,7 @@ function writeReworkLog(ss, data) {
       stageHist, soStr.join(' || ')
     ]);
   });
+  appendRows_(ws, rwRows);
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -1065,15 +1081,18 @@ function writeFollowUps(ss, data) {
   }
 
   const allData = ws.getDataRange().getValues();
+  const seen = {};
+  allData.forEach((row, i) => { if (i > 0) { const k = (row[0]||'').toString().toUpperCase().replace(/\s+/g,''); if (k) seen[k] = true; } });
+  const wn   = cfg['Workshop Name'] || 'Timely Toolbox Workshop';
+  const dial = getGarageConfig_(false).settings.dialCode;
+  const fuRows = [];
 
   (data.vehicles||[]).filter(v => v.collected && !v.isRework && v.reg).forEach(v => {
     const reg = v.reg.toUpperCase().replace(/\s+/g,'');
 
     // Match by reg number ONLY — one follow-up row per vehicle ever
-    const exists = allData.some((row, i) =>
-      i > 0 && (row[0]||'').toString().toUpperCase().replace(/\s+/g,'') === reg
-    );
-    if (exists) return;
+    if (seen[reg]) return;
+    seen[reg] = true;
 
     // Write dates as plain YYYY-MM-DD strings to avoid Date object serialization
     const collDateObj = new Date(data.date);
@@ -1081,19 +1100,17 @@ function writeFollowUps(ss, data) {
     const collDateStr = data.date.toString().substring(0, 10);
     const dueDate     = Utilities.formatDate(collDateObj, Session.getScriptTimeZone(), 'yyyy-MM-dd');
 
-    const cfg2 = getConfig();
-    const wn   = cfg2['Workshop Name'] || 'Timely Toolbox Workshop';
     const phone = (v.ownerPhone||'').replace(/[^0-9]/g,'');
-    const dial  = getGarageConfig_(false).settings.dialCode;
     const intl  = phone.startsWith('0') ? dial+phone.slice(1) : phone;
     const msg   = encodeURIComponent(
       `Hello ${v.ownerName||'valued customer'}, we hope you are enjoying your vehicle *${v.reg}* after your recent service at ${wn}. We would love to hear your feedback! Your response helps us serve you better. Thank you!`
     );
     const waLink = intl ? `https://wa.me/${intl}?text=${msg}` : '';
 
-    ws.appendRow([v.reg, v.ownerName||'', v.ownerPhone||'',
+    fuRows.push([v.reg, v.ownerName||'', v.ownerPhone||'',
       collDateStr, dueDate, 'No', '', waLink, '']);
   });
+  appendRows_(ws, fuRows);
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -1110,9 +1127,8 @@ function writeAttendance(ss, data) {
 
   deleteRowsByCol(ws, 0, data.day_id);
 
-  (data.attendance || []).forEach(a => {
-    ws.appendRow([data.day_id, data.date, a.name||'', a.role||'', a.present ? 'Yes' : 'No']);
-  });
+  appendRows_(ws, (data.attendance || []).map(a =>
+    [data.day_id, data.date, a.name||'', a.role||'', a.present ? 'Yes' : 'No']));
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -1343,11 +1359,38 @@ function upsertRow(ws, colIdx, matchVal, rowData) {
   else ws.appendRow(rowData);
 }
 
+// Delete every row whose column (colIdx, 0-based) equals matchVal.
+// Matching rows are removed in contiguous blocks, bottom-up, so a normal day
+// (rows written together) costs ONE sheet call instead of one per row.
 function deleteRowsByCol(ws, colIdx, matchVal) {
-  const all = ws.getDataRange().getValues();
-  for (let i = all.length-1; i >= 1; i--) {
-    if (all[i][colIdx] === matchVal) ws.deleteRow(i+1);
+  const last = ws.getLastRow();
+  if (last < 2) return;
+  const tz = Session.getScriptTimeZone();
+  const norm = v => v instanceof Date ? Utilities.formatDate(v, tz, 'yyyy-MM-dd') : (v === null || v === undefined ? '' : v.toString());
+  const target = norm(matchVal);
+  const col = ws.getRange(1, colIdx + 1, last, 1).getValues();
+  let i = last - 1;                       // index in col; sheet row = i + 1
+  while (i >= 1) {
+    if (norm(col[i][0]) === target) {
+      let j = i;
+      while (j - 1 >= 1 && norm(col[j - 1][0]) === target) j--;
+      ws.deleteRows(j + 1, i - j + 1);
+      i = j - 1;
+    } else i--;
   }
+}
+
+// Append many rows with ONE write (instead of one appendRow call per row).
+function appendRows_(ws, rows) {
+  if (!rows || !rows.length) return;
+  const width = rows.reduce((m, r) => Math.max(m, r.length), 0);
+  const padded = rows.map(r => { const c = r.slice(); while (c.length < width) c.push(''); return c; });
+  const start = ws.getLastRow() + 1;
+  const needRows = start + padded.length - 1 - ws.getMaxRows();
+  if (needRows > 0) ws.insertRowsAfter(ws.getMaxRows(), needRows);
+  const needCols = width - ws.getMaxColumns();
+  if (needCols > 0) ws.insertColumnsAfter(ws.getMaxColumns(), needCols);
+  ws.getRange(start, 1, padded.length, width).setValues(padded);
 }
 
 function formatHeaderRow(ws, row, numCols) {

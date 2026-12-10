@@ -53,7 +53,7 @@ function getConfig() {
 // Identical copy lives in BOTH scripts (they share no code).
 // ═══════════════════════════════════════════════════════════════════════
 const GARAGE_CACHE_KEY_ = 'ttw_garage_cfg_v1';
-const STAGE_HEADERS_ = ['Stage ID','Stage Name','Short Code','Section','Summary Code','Department','Chargehand Role','Sign-off Roles','Colour','Customer Message','Ops Message','Owned By'];
+const STAGE_HEADERS_ = ['Stage ID','Stage Name','Short Code','Section','Summary Code','Department','Chargehand Role','Sign-off Roles','Colour','Customer Message','Ops Message','Owned By','Active'];
 const JOBTYPE_HEADERS_ = ['Job Type ID','Job Type Name','Stages','Kind'];
 const DEFAULT_GARAGE_SETTINGS_ = [
   ['Currency Symbol','$'], ['Country Dialing Code','263'],
@@ -63,13 +63,13 @@ const DEFAULT_GARAGE_SETTINGS_ = [
 ];
 const _OPS = (txt) => '[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: ' + txt + ' | Job: {job} | Date: {date}';
 const DEFAULT_STAGES_ = [
-  ['reception','Reception','REC','','','','','Customer Service; Security Officer','#9e9e9e',
+  ['reception',"Receiving the Customer's Vehicle",'REC','','','','','Customer Service; Security Officer','#9e9e9e',
     'Hello {customer}, this is {workshop}. We confirm receipt of your vehicle *{reg}* on {date}. Your vehicle is now in our care, work will commence shortly and we will keep you posted. Thank you for doing business with us.',
     _OPS('Reception — vehicle received')],
-  ['handover','Workshop Handover','HND','','','','Senior Chargehand','Workshop Foreman; Customer Service; Security Officer; Senior Chargehand','#607d8b','',
+  ['handover','Handover to the Workshop','HND','','','','Senior Chargehand','Workshop Foreman; Customer Service; Security Officer; Senior Chargehand','#607d8b','',
     _OPS('Workshop Handover — vehicle handed to workshop team')],
-  ['sf','Stripping & Fitting','S&F','Stripping & Fitting','SF','Stripping & Fitting','Chargehand – Stripping & Fitting','Workshop Foreman; Quality Controller; Chargehand – Stripping & Fitting','#ff9800','',
-    _OPS('Stripping & Fitting — complete')],
+  ['strip','Stripping','STR','Stripping','STR','Stripping','Chargehand – Stripping','Workshop Foreman; Quality Controller; Chargehand – Stripping','#ff9800','',
+    _OPS('Stripping — complete')],
   ['pb','Panel Beating','PB','Panel Beating','PB','Panel Beating','Chargehand – Panel Beating','Workshop Foreman; Quality Controller; Chargehand – Panel Beating','#f44336',
     'Hello {customer}, an update on your vehicle *{reg}* at {workshop}: Panel Beating has been completed. Your vehicle is progressing well. We will keep you updated. Thank you for your patience.',
     _OPS('Panel Beating — complete')],
@@ -79,6 +79,8 @@ const DEFAULT_STAGES_ = [
   ['polish','Polishing & Buffing','POL','Polishing & Buffing','PoB','Polishing & Buffing','Chargehand – Polishing & Buffing','Workshop Foreman; Quality Controller; Chargehand – Polishing & Buffing','#2196f3',
     'Hello {customer}, great news on your vehicle *{reg}* at {workshop}: Polishing & Buffing is done. Your vehicle is nearing completion. Please ensure payment is arranged as per our terms & conditions prior to collection. Thank you.',
     _OPS('Polishing & Buffing — complete')],
+  ['fit','Fitting','FIT','Fitting','FIT','Fitting','Chargehand – Fitting','Workshop Foreman; Quality Controller; Chargehand – Fitting','#ffb300','',
+    _OPS('Fitting — complete')],
   ['detailing','Detailing','DET','Detailing','Det','Detailing','Chargehand – Detailing','Workshop Foreman; Quality Controller; Chargehand – Detailing; Customer Service','#00bcd4',
     'Hello {customer}, your vehicle *{reg}* at {workshop} has completed Detailing and is almost ready for collection. Kindly ensure payment is arranged as per our terms and conditions prior to collection. Thank you for doing business with us.',
     _OPS('Detailing — complete')],
@@ -97,17 +99,19 @@ const DEFAULT_STAGES_ = [
     _OPS('Collection Bay — vehicle collected by owner')]
 ];
 // Owned By (last column): 'Reception' = done at the reception desk, everything else = workshop.
-DEFAULT_STAGES_.forEach(r => { r[11] = (r[0] === 'reception') ? 'Reception' : ''; });
-const _FULL_FLOW = 'reception, handover, sf, pb, paint, polish, detailing, wash_repair, collection';
+DEFAULT_STAGES_.forEach(r => { r[11] = (r[0] === 'reception') ? 'Reception' : ''; r[12] = ''; });
+// Rework and Custom list only their FIXED stages here. The app adds the sections
+// ticked as responsible (rework) or picked (custom) between them, in the order
+// the stages appear on the Stages sheet.
 const DEFAULT_JOBTYPES_ = [
-  ['full_pb','Full Panel Beat & Respray','reception, handover, sf, pb, paint, polish, detailing, wash_repair, collection',''],
-  ['respray','Respray Only (no Panel Beat)','reception, handover, sf, paint, polish, detailing, wash_repair, collection',''],
-  ['accident','Accident Damage (Full)','reception, handover, sf, pb, paint, polish, detailing, mechanics, road_test, wash_repair, collection',''],
+  ['full_pb','Panel Beating & Spray Painting','reception, handover, strip, pb, paint, polish, fit, detailing, wash_repair, collection',''],
+  ['respray','Respray without Panel Beating','reception, handover, strip, paint, polish, fit, detailing, wash_repair, collection',''],
+  ['accident','Accident Damaged','reception, handover, strip, pb, paint, polish, fit, detailing, mechanics, road_test, wash_repair, collection',''],
   ['mech','Mechanical Only','reception, handover, mechanics, road_test, wash_repair, collection',''],
   ['detail','Detailing & Wash','reception, handover, detailing, wash_repair, collection',''],
   ['drivin','Drive-in Car Wash','reception, wash_drivin, collection',''],
-  ['rework','Rework (Customer Complaint)', _FULL_FLOW,'Rework'],
-  ['custom','Custom','','Custom']
+  ['rework','Rework (Customer Complaint)','reception, handover, wash_repair, collection','Rework'],
+  ['custom','Custom','wash_repair, collection','Custom']
 ];
 
 function slug_(s) { return (s||'').toString().toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,''); }
@@ -174,7 +178,8 @@ function buildGarageConfig_(cfg, stageRows, jtRows, source) {
       department: dept, chargehand: ch,
       signoffs: splitList_(r['sign-off roles']), color: r['colour'] || r['color'] || '',
       customerMsg: r['customer message']||'', opsMsg: r['ops message']||'',
-      owner: /^reception/i.test(r['owned by']||'') ? 'reception' : 'workshop'
+      owner: /^reception/i.test(r['owned by']||'') ? 'reception' : 'workshop',
+      active: !/^(no|false|0|inactive|retired)$/i.test((r['active']||'').trim())
     });
   });
   // Sheets made before the "Owned By" column existed: the stage with id
@@ -196,14 +201,16 @@ function buildGarageConfig_(cfg, stageRows, jtRows, source) {
   stages.forEach(s => {
     if (!s.section) return;
     const key = slug_(s.section);
-    if (!(key in sIdx)) { sIdx[key] = sections.length; sections.push({ key, label: s.section, code: s.code || '', stages: [] }); }
+    if (!(key in sIdx)) { sIdx[key] = sections.length; sections.push({ key, label: s.section, code: s.code || '', stages: [], active: false }); }
     const sec = sections[sIdx[key]]; sec.stages.push(s.id); if (!sec.code && s.code) sec.code = s.code;
+    if (s.active) sec.active = true;
   });
   const departments = [], dIdx = {};
   stages.forEach(s => {
     if (!s.department) return;
-    if (!(s.department in dIdx)) { dIdx[s.department] = departments.length; departments.push({ name: s.department, stages: [] }); }
+    if (!(s.department in dIdx)) { dIdx[s.department] = departments.length; departments.push({ name: s.department, stages: [], active: false }); }
     departments[dIdx[s.department]].stages.push(s.id);
+    if (s.active) departments[dIdx[s.department]].active = true;
   });
   return { settings, stages, jobTypes, sections, departments, source };
 }
@@ -243,7 +250,7 @@ function setupGarageConfig() {
     widths.forEach((w, i) => ws.setColumnWidth(i + 1, w));
     ws.getRange(2, 1, rows.length, headers.length).setWrap(true).setVerticalAlignment('top');
   };
-  mk('Stages', STAGE_HEADERS_, DEFAULT_STAGES_, [110,190,70,170,90,170,230,330,80,330,330,110]);
+  mk('Stages', STAGE_HEADERS_, DEFAULT_STAGES_, [110,190,70,170,90,170,230,330,80,330,330,110,70]);
   // Existing Stages sheet from before the reception/workshop split: add the Owned By column
   const stSheet = ss.getSheetByName('Stages');
   if (stSheet) {
@@ -255,6 +262,12 @@ function setupGarageConfig() {
       const ids = stSheet.getRange(2, idCol, Math.max(stSheet.getLastRow() - 1, 1), 1).getValues();
       stSheet.getRange(2, col, ids.length, 1).setValues(ids.map(r => [(r[0]||'').toString().trim() === 'reception' ? 'Reception' : '']));
     }
+  }
+  // Stages sheet from before the Active column existed: add it (blank = active)
+  const st2 = ss.getSheetByName('Stages');
+  if (st2) {
+    const hv2 = st2.getRange(1, 1, 1, Math.max(st2.getLastColumn(), 1)).getValues()[0].map(x => (x||'').toString().trim().toLowerCase());
+    if (hv2.indexOf('active') < 0) st2.getRange(1, hv2.length + 1).setValue('Active').setFontWeight('bold').setBackground('#1A3C5E').setFontColor('#ffffff');
   }
   mk('Job Types', JOBTYPE_HEADERS_, DEFAULT_JOBTYPES_, [110,230,520,90]);
 
@@ -272,6 +285,119 @@ function setupGarageConfig() {
   }
   CacheService.getScriptCache().remove(GARAGE_CACHE_KEY_);
   Logger.log('Garage config sheets ready. Edit the Stages / Job Types sheets and Config settings to suit your garage.');
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// ONE-TIME MIGRATION — split "Stripping & Fitting" into Stripping and Fitting
+// Run migrateStripFit() ONCE from the Apps Script editor (take a copy of the
+// sheet first). Safe to run again: it only adds what is missing.
+//   • adds the Active column to Stages (blank = active)
+//   • adds the Stripping and Fitting stages and retires the old combined one
+//     (it stays in the sheet, inactive, so cars already in progress can finish)
+//   • updates the job types that used it; rework and custom jobs keep only
+//     their fixed stages (the app adds the chosen sections between them)
+// It does NOT touch the Config staff list — see the reminder it prints.
+// ═══════════════════════════════════════════════════════════════════════
+function migrateStripFit() {
+  setupGarageConfig();                       // creates anything missing, adds Owned By / Active columns
+  const ss = getSheet();
+  const out = [];
+  const find = (ws, firstHeader) => {
+    const v = ws.getDataRange().getValues();
+    for (let i = 0; i < Math.min(v.length, 6); i++) {
+      if ((v[i][0]||'').toString().trim().toLowerCase() === firstHeader.toLowerCase()) {
+        const idx = {}; v[i].forEach((x, j) => { const k = (x||'').toString().trim().toLowerCase(); if (k) idx[k] = j; });
+        return { h: i, idx, vals: v };
+      }
+    }
+    return null;
+  };
+
+  // ── Stages ──
+  const ws = ss.getSheetByName('Stages');
+  let t = find(ws, 'Stage ID');
+  if (!t) throw new Error('Stages sheet has no "Stage ID" header');
+  const rowOf = id => { const f = find(ws, 'Stage ID'); for (let i = f.h + 1; i < f.vals.length; i++) if ((f.vals[i][0]||'').toString().trim() === id) return i + 1; return 0; };
+  const def = id => DEFAULT_STAGES_.find(r => r[0] === id);
+  const addStage = (id, afterIds) => {
+    if (rowOf(id)) return;
+    let after = 0;
+    for (const a of afterIds) { after = rowOf(a); if (after) break; }
+    if (!after) after = ws.getLastRow();
+    ws.insertRowAfter(after);
+    const f = find(ws, 'Stage ID');
+    const row = new Array(Math.max(ws.getLastColumn(), STAGE_HEADERS_.length)).fill('');
+    STAGE_HEADERS_.forEach((hn, i) => { const c = f.idx[hn.toLowerCase()]; if (c !== undefined) row[c] = def(id)[i] == null ? '' : def(id)[i]; });
+    ws.getRange(after + 1, 1, 1, row.length).setValues([row]).setWrap(true).setVerticalAlignment('top');
+    out.push('Added stage: ' + id);
+  };
+  addStage('strip', ['handover', 'sf']);
+  addStage('fit',   ['polish', 'paint', 'pb', 'strip']);
+
+  t = find(ws, 'Stage ID');
+  const col = n => t.idx[n];
+  const sfRow = rowOf('sf');
+  if (sfRow && col('active') !== undefined) {
+    ws.getRange(sfRow, col('active') + 1).setValue('No');
+    out.push('Old "Stripping & Fitting" stage kept but set inactive');
+  }
+  // friendlier names for the first two stages, only if still the original wording
+  [['reception', 'Reception', "Receiving the Customer's Vehicle"], ['handover', 'Workshop Handover', 'Handover to the Workshop']].forEach(([id, oldN, newN]) => {
+    const r = rowOf(id); if (!r) return;
+    const c = ws.getRange(r, col('stage name') + 1);
+    if ((c.getValue()||'').toString().trim() === oldN) { c.setValue(newN); out.push('Renamed ' + id + ' → ' + newN); }
+  });
+
+  // ── Job Types ──
+  const jws = ss.getSheetByName('Job Types');
+  const jt = find(jws, 'Job Type ID');
+  if (jt) {
+    const cId = jt.idx['job type id'], cName = jt.idx['job type name'], cSt = jt.idx['stages'], cKind = jt.idx['kind'];
+    const after = ['detailing','mechanics','road_test','wash_repair','wash_drivin','collection'];
+    const renames = { 'Full Panel Beat & Respray': 'Panel Beating & Spray Painting', 'Respray Only (no Panel Beat)': 'Respray without Panel Beating', 'Accident Damage (Full)': 'Accident Damaged' };
+    for (let i = jt.h + 1; i < jt.vals.length; i++) {
+      const r = jt.vals[i], rowNo = i + 1;
+      if (!(r[cId]||'').toString().trim()) continue;
+      const kind = (cKind !== undefined ? (r[cKind]||'') : '').toString().toLowerCase();
+      let list = splitList_(r[cSt]);
+      const nm = (r[cName]||'').toString().trim();
+      if (renames[nm]) { jws.getRange(rowNo, cName + 1).setValue(renames[nm]); out.push('Renamed job type → ' + renames[nm]); }
+      if (kind === 'rework') {
+        if (list.indexOf('sf') >= 0 || list.length > 5) {
+          jws.getRange(rowNo, cSt + 1).setValue('reception, handover, wash_repair, collection');
+          out.push('Rework now lists only its fixed stages');
+        }
+        continue;
+      }
+      if (kind === 'custom') {
+        if (!list.length) { jws.getRange(rowNo, cSt + 1).setValue('wash_repair, collection'); out.push('Custom now always ends with Car Wash'); }
+        continue;
+      }
+      if (list.indexOf('sf') < 0) continue;
+      list = list.map(x => x === 'sf' ? 'strip' : x);
+      if (list.indexOf('fit') < 0) {
+        let at = list.indexOf('polish');
+        if (at >= 0) at += 1;
+        else {
+          at = list.length;
+          for (let k = list.indexOf('strip') + 1; k < list.length; k++) { if (after.indexOf(list[k]) >= 0) { at = k; break; } }
+        }
+        list.splice(at, 0, 'fit');
+      }
+      jws.getRange(rowNo, cSt + 1).setValue(list.join(', '));
+      out.push('Updated job type ' + r[cId] + ': ' + list.join(' → '));
+    }
+  }
+
+  CacheService.getScriptCache().remove(GARAGE_CACHE_KEY_);
+  out.push('');
+  out.push('STILL TO DO BY HAND (Config sheet, staff list):');
+  out.push('  • Add a staff member with role "Chargehand – Stripping", department "Stripping"');
+  out.push('  • Add a staff member with role "Chargehand – Fitting",  department "Fitting"');
+  out.push('  • Set the Department of each technician/custodian to Stripping or Fitting (no longer "Stripping & Fitting")');
+  const msg = out.join('\n');
+  Logger.log(msg);
+  return msg;
 }
 
 function createConfigSheet(ss) {
@@ -1232,7 +1358,7 @@ function sendDailyReport() {
   const ts = todaySummary;
   // Pull a value from today's summary row by column name
   const tv = h => { const i = dsHdr.indexOf(h); return (ts && i >= 0 && ts[i] !== '') ? ts[i] : (ts && i >= 0 ? 0 : '—'); };
-  const sectionLines = g.sections.map(sec => `  • ${sec.label}: ${tv(sec.label)}`).join('\n');
+  const sectionLines = g.sections.filter(sec => sec.active !== false || Number(tv(sec.label)) > 0).map(sec => `  • ${sec.label}: ${tv(sec.label)}`).join('\n');
 
   // Today's compliment — present/total/% and absent names, straight from
   // the Attendance sheet. Self-contained here since Apps Script 1 and 2

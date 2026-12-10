@@ -31,6 +31,7 @@ Changes to Config/Stages/Job Types reach the pages within about 5 minutes (the s
 | Stage Name | shown on the form and dashboard |
 | Short Code | 2–4 letters shown in job-type chains |
 | Owned By | `Reception` = this stage is done at the reception desk (the reception device sends the car on after it). Blank = workshop. Older sheets without this column treat the stage with ID `reception` as Reception |
+| Active | Blank or Yes = in use. No = retired: not offered for new jobs, rework or Custom, but cars already on it can finish and old data stays readable |
 | Section | groups stages for the daily totals boxes, the dashboard bars and trend columns. Blank = not counted. Stages sharing a Section name are counted together |
 | Summary Code | short prefix for the Done/Bal columns in Daily Summary (e.g. `SV` → "SV Done"). Blank = uses the Section name |
 | Department | the team for this stage. Must match the Department column in the staff table. Used for the custodian list, who can sign, and rework "responsible section". Blank = no team (e.g. reception) |
@@ -65,3 +66,13 @@ In the form's settings, **This device is used at** chooses Workshop or Reception
 - The workshop device taps **Accept**; the car enters its list at the first workshop stage. Sign-offs already given at reception are not asked again; the rest (e.g. Foreman, Senior Chargehand) are signed there.
 - Only the workshop device sends the daily report, so devices never overwrite each other. A garage with one device just leaves the setting on Workshop.
 - Both Apps Scripts must be redeployed (New version) for this. The `Incoming` sheet is created automatically; run **setupGarageConfig** once on an existing sheet to add the Owned By column.
+
+
+## Stage order, rework and custom jobs
+- **The order of rows on the Stages sheet is the workshop order.** Rework and Custom jobs sort their stages by it.
+- **Rework** follows the stages listed on its Job Types row (the fixed ones: receiving, handover, car wash, collection). The sections ticked as responsible add their stages in between, so the car goes straight to the section of concern. Mechanics brings Road Test with it. A department already covered by a fixed stage (Car Wash) adds nothing.
+- While a rework is running, **＋ Add another section** on the car adds more sections. It needs a PIN from the Workshop Foreman or the Senior Chargehand, goes in workshop order after the current stage, and stops being offered once the car reaches the car wash.
+- **Custom** jobs always include the stages listed on the Custom row (by default Car Wash and Collection); those boxes are ticked and locked.
+
+## Splitting Stripping & Fitting (existing sheets)
+Run `migrateStripFit` once in the write script's editor (take a copy of the sheet first). It adds the Active column, the Stripping and Fitting stages, retires the old combined stage, and updates the job types that used it. Running it again changes nothing. Then, in the Config staff list, add a Chargehand – Stripping (department Stripping) and a Chargehand – Fitting (department Fitting), and move each technician to one of the two departments. New garages starting from the template already have all of this.

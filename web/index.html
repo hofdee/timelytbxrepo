@@ -580,7 +580,7 @@ let SECTIONS = [];            // [{key,label,code,stages}]
 let DEPARTMENTS = [];         // [{name,stages}]
 const _genTemplateKeys = [];
 
-const FALLBACK_GARAGE = {"settings":{"name":"Timely Toolbox Workshop","currency":"$","dialCode":"263","workStart":8,"workEnd":17,"workDays":[1,2,3,4,5,6],"seniorRole":"Senior Chargehand"},"stages":[{"id":"reception","label":"Reception","short":"REC","section":"","code":"","department":"","chargehand":"","signoffs":["Customer Service","Security Officer"],"color":"#9e9e9e","customerMsg":"Hello {customer}, this is {workshop}. We confirm receipt of your vehicle *{reg}* on {date}. Your vehicle is now in our care, work will commence shortly and we will keep you posted. Thank you for doing business with us.","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Reception — vehicle received | Job: {job} | Date: {date}"},{"id":"handover","label":"Workshop Handover","short":"HND","section":"","code":"","department":"","chargehand":"Senior Chargehand","signoffs":["Workshop Foreman","Customer Service","Security Officer","Senior Chargehand"],"color":"#607d8b","customerMsg":"","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Workshop Handover — vehicle handed to workshop team | Job: {job} | Date: {date}"},{"id":"sf","label":"Stripping & Fitting","short":"S&F","section":"Stripping & Fitting","code":"SF","department":"Stripping & Fitting","chargehand":"Chargehand – Stripping & Fitting","signoffs":["Workshop Foreman","Quality Controller","Chargehand – Stripping & Fitting"],"color":"#ff9800","customerMsg":"","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Stripping & Fitting — complete | Job: {job} | Date: {date}"},{"id":"pb","label":"Panel Beating","short":"PB","section":"Panel Beating","code":"PB","department":"Panel Beating","chargehand":"Chargehand – Panel Beating","signoffs":["Workshop Foreman","Quality Controller","Chargehand – Panel Beating"],"color":"#f44336","customerMsg":"Hello {customer}, an update on your vehicle *{reg}* at {workshop}: Panel Beating has been completed. Your vehicle is progressing well. We will keep you updated. Thank you for your patience.","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Panel Beating — complete | Job: {job} | Date: {date}"},{"id":"paint","label":"Preparation & Painting","short":"PNT","section":"Prep & Painting","code":"PnP","department":"Preparation & Painting","chargehand":"Chargehand – Preparation & Painting","signoffs":["Workshop Foreman","Quality Controller","Chargehand – Preparation & Painting"],"color":"#9c27b0","customerMsg":"Hello {customer}, an update on your vehicle *{reg}* at {workshop}: Preparation & Painting has been completed. Your vehicle is looking great! We will notify you as it progresses. Thank you.","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Preparation & Painting — complete | Job: {job} | Date: {date}"},{"id":"polish","label":"Polishing & Buffing","short":"POL","section":"Polishing & Buffing","code":"PoB","department":"Polishing & Buffing","chargehand":"Chargehand – Polishing & Buffing","signoffs":["Workshop Foreman","Quality Controller","Chargehand – Polishing & Buffing"],"color":"#2196f3","customerMsg":"Hello {customer}, great news on your vehicle *{reg}* at {workshop}: Polishing & Buffing is done. Your vehicle is nearing completion. Please ensure payment is arranged as per our terms & conditions prior to collection. Thank you.","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Polishing & Buffing — complete | Job: {job} | Date: {date}"},{"id":"detailing","label":"Detailing","short":"DET","section":"Detailing","code":"Det","department":"Detailing","chargehand":"Chargehand – Detailing","signoffs":["Workshop Foreman","Quality Controller","Chargehand – Detailing","Customer Service"],"color":"#00bcd4","customerMsg":"Hello {customer}, your vehicle *{reg}* at {workshop} has completed Detailing and is almost ready for collection. Kindly ensure payment is arranged as per our terms and conditions prior to collection. Thank you for doing business with us.","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Detailing — complete | Job: {job} | Date: {date}"},{"id":"mechanics","label":"Mechanics","short":"MEC","section":"Mechanics","code":"Mech","department":"Mechanics","chargehand":"Chargehand – Mechanics","signoffs":["Workshop Foreman","Quality Controller","Chargehand – Mechanics"],"color":"#795548","customerMsg":"Hello {customer}, your vehicle *{reg}* at {workshop} is now fully serviced and ready for collection. Kindly arrange full settlement of the bill with our Finance Team upon arrival and collect the vehicle from the Customer Service Reception. Thank you for doing business with us.","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Mechanics — complete | Job: {job} | Date: {date}"},{"id":"road_test","label":"Road Test","short":"RTT","section":"Mechanics","code":"Mech","department":"Mechanics","chargehand":"Chargehand – Mechanics","signoffs":["Workshop Foreman","Quality Controller","Chargehand – Mechanics"],"color":"#607d8b","customerMsg":"","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Road Test — completed and passed | Job: {job} | Date: {date}"},{"id":"wash_repair","label":"Car Wash – Workshop Repairer","short":"CWR","section":"Car Wash – Workshop","code":"CWR","department":"Car Wash","chargehand":"Chargehand – Car Wash","signoffs":["Workshop Foreman","Customer Service","Security Officer","Chargehand – Car Wash"],"color":"#03a9f4","customerMsg":"Hello {customer}, your vehicle *{reg}* at {workshop} is now fully complete and ready for collection. Please ensure full payment is settled upon arrival. We look forward to seeing you. Thank you for choosing {workshop}!","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Car Wash (Workshop Repairer) — SERVICE COMPLETE, ready for collection | Job: {job} | Date: {date}"},{"id":"wash_drivin","label":"Car Wash – Drive-in","short":"CWD","section":"Car Wash – Drive-in","code":"CWD","department":"Car Wash","chargehand":"Chargehand – Car Wash","signoffs":["Workshop Foreman","Customer Service","Security Officer","Chargehand – Car Wash"],"color":"#29b6f6","customerMsg":"Hello {customer}, your vehicle *{reg}* has been washed and is ready for collection at {workshop}. Thank you for choosing us!","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Car Wash (Drive-in) — complete, vehicle ready | Job: {job} | Date: {date}"},{"id":"collection","label":"Collection Bay","short":"COL","section":"","code":"","department":"","chargehand":"","signoffs":[],"color":"#4caf50","customerMsg":"","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Collection Bay — vehicle collected by owner | Job: {job} | Date: {date}"}],"jobTypes":[{"id":"full_pb","name":"Full Panel Beat & Respray","stages":["reception","handover","sf","pb","paint","polish","detailing","wash_repair","collection"],"rework":false,"custom":false},{"id":"respray","name":"Respray Only (no Panel Beat)","stages":["reception","handover","sf","paint","polish","detailing","wash_repair","collection"],"rework":false,"custom":false},{"id":"accident","name":"Accident Damage (Full)","stages":["reception","handover","sf","pb","paint","polish","detailing","mechanics","road_test","wash_repair","collection"],"rework":false,"custom":false},{"id":"mech","name":"Mechanical Only","stages":["reception","handover","mechanics","road_test","wash_repair","collection"],"rework":false,"custom":false},{"id":"detail","name":"Detailing & Wash","stages":["reception","handover","detailing","wash_repair","collection"],"rework":false,"custom":false},{"id":"drivin","name":"Drive-in Car Wash","stages":["reception","wash_drivin","collection"],"rework":false,"custom":false},{"id":"rework","name":"Rework (Customer Complaint)","stages":["reception","handover","sf","pb","paint","polish","detailing","wash_repair","collection"],"rework":true,"custom":false},{"id":"custom","name":"Custom","stages":[],"rework":false,"custom":true}],"sections":[{"key":"stripping_fitting","label":"Stripping & Fitting","code":"SF","stages":["sf"]},{"key":"panel_beating","label":"Panel Beating","code":"PB","stages":["pb"]},{"key":"prep_painting","label":"Prep & Painting","code":"PnP","stages":["paint"]},{"key":"polishing_buffing","label":"Polishing & Buffing","code":"PoB","stages":["polish"]},{"key":"detailing","label":"Detailing","code":"Det","stages":["detailing"]},{"key":"mechanics","label":"Mechanics","code":"Mech","stages":["mechanics","road_test"]},{"key":"car_wash_workshop","label":"Car Wash – Workshop","code":"CWR","stages":["wash_repair"]},{"key":"car_wash_drive_in","label":"Car Wash – Drive-in","code":"CWD","stages":["wash_drivin"]}],"departments":[{"name":"Stripping & Fitting","stages":["sf"]},{"name":"Panel Beating","stages":["pb"]},{"name":"Preparation & Painting","stages":["paint"]},{"name":"Polishing & Buffing","stages":["polish"]},{"name":"Detailing","stages":["detailing"]},{"name":"Mechanics","stages":["mechanics","road_test"]},{"name":"Car Wash","stages":["wash_repair","wash_drivin"]}],"source":"defaults"};
+const FALLBACK_GARAGE = {"settings":{"name":"Timely Toolbox Workshop","currency":"$","dialCode":"263","workStart":8,"workEnd":17,"workDays":[1,2,3,4,5,6],"seniorRole":"Senior Chargehand"},"stages":[{"id":"reception","label":"Receiving the Customer's Vehicle","short":"REC","section":"","code":"","department":"","chargehand":"","signoffs":["Customer Service","Security Officer"],"color":"#9e9e9e","customerMsg":"Hello {customer}, this is {workshop}. We confirm receipt of your vehicle *{reg}* on {date}. Your vehicle is now in our care, work will commence shortly and we will keep you posted. Thank you for doing business with us.","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Reception — vehicle received | Job: {job} | Date: {date}","owner":"reception","active":true},{"id":"handover","label":"Handover to the Workshop","short":"HND","section":"","code":"","department":"","chargehand":"Senior Chargehand","signoffs":["Workshop Foreman","Customer Service","Security Officer","Senior Chargehand"],"color":"#607d8b","customerMsg":"","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Workshop Handover — vehicle handed to workshop team | Job: {job} | Date: {date}","owner":"workshop","active":true},{"id":"sf","label":"Stripping & Fitting (retired)","short":"S&F","section":"Stripping & Fitting","code":"SF","department":"Stripping & Fitting","chargehand":"Chargehand – Stripping & Fitting","signoffs":["Workshop Foreman","Quality Controller","Chargehand – Stripping & Fitting"],"color":"#ff9800","customerMsg":"","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Stripping & Fitting — complete | Job: {job} | Date: {date}","owner":"workshop","active":false},{"id":"strip","label":"Stripping","short":"STR","section":"Stripping","code":"STR","department":"Stripping","chargehand":"Chargehand – Stripping","signoffs":["Workshop Foreman","Quality Controller","Chargehand – Stripping"],"color":"#ff9800","customerMsg":"","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Stripping — complete | Job: {job} | Date: {date}","owner":"workshop","active":true},{"id":"pb","label":"Panel Beating","short":"PB","section":"Panel Beating","code":"PB","department":"Panel Beating","chargehand":"Chargehand – Panel Beating","signoffs":["Workshop Foreman","Quality Controller","Chargehand – Panel Beating"],"color":"#f44336","customerMsg":"Hello {customer}, an update on your vehicle *{reg}* at {workshop}: Panel Beating has been completed. Your vehicle is progressing well. We will keep you updated. Thank you for your patience.","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Panel Beating — complete | Job: {job} | Date: {date}","owner":"workshop","active":true},{"id":"paint","label":"Preparation & Painting","short":"PNT","section":"Prep & Painting","code":"PnP","department":"Preparation & Painting","chargehand":"Chargehand – Preparation & Painting","signoffs":["Workshop Foreman","Quality Controller","Chargehand – Preparation & Painting"],"color":"#9c27b0","customerMsg":"Hello {customer}, an update on your vehicle *{reg}* at {workshop}: Preparation & Painting has been completed. Your vehicle is looking great! We will notify you as it progresses. Thank you.","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Preparation & Painting — complete | Job: {job} | Date: {date}","owner":"workshop","active":true},{"id":"polish","label":"Polishing & Buffing","short":"POL","section":"Polishing & Buffing","code":"PoB","department":"Polishing & Buffing","chargehand":"Chargehand – Polishing & Buffing","signoffs":["Workshop Foreman","Quality Controller","Chargehand – Polishing & Buffing"],"color":"#2196f3","customerMsg":"Hello {customer}, great news on your vehicle *{reg}* at {workshop}: Polishing & Buffing is done. Your vehicle is nearing completion. Please ensure payment is arranged as per our terms & conditions prior to collection. Thank you.","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Polishing & Buffing — complete | Job: {job} | Date: {date}","owner":"workshop","active":true},{"id":"fit","label":"Fitting","short":"FIT","section":"Fitting","code":"FIT","department":"Fitting","chargehand":"Chargehand – Fitting","signoffs":["Workshop Foreman","Quality Controller","Chargehand – Fitting"],"color":"#ffb300","customerMsg":"","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Fitting — complete | Job: {job} | Date: {date}","owner":"workshop","active":true},{"id":"detailing","label":"Detailing","short":"DET","section":"Detailing","code":"Det","department":"Detailing","chargehand":"Chargehand – Detailing","signoffs":["Workshop Foreman","Quality Controller","Chargehand – Detailing","Customer Service"],"color":"#00bcd4","customerMsg":"Hello {customer}, your vehicle *{reg}* at {workshop} has completed Detailing and is almost ready for collection. Kindly ensure payment is arranged as per our terms and conditions prior to collection. Thank you for doing business with us.","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Detailing — complete | Job: {job} | Date: {date}","owner":"workshop","active":true},{"id":"mechanics","label":"Mechanics","short":"MEC","section":"Mechanics","code":"Mech","department":"Mechanics","chargehand":"Chargehand – Mechanics","signoffs":["Workshop Foreman","Quality Controller","Chargehand – Mechanics"],"color":"#795548","customerMsg":"Hello {customer}, your vehicle *{reg}* at {workshop} is now fully serviced and ready for collection. Kindly arrange full settlement of the bill with our Finance Team upon arrival and collect the vehicle from the Customer Service Reception. Thank you for doing business with us.","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Mechanics — complete | Job: {job} | Date: {date}","owner":"workshop","active":true},{"id":"road_test","label":"Road Test","short":"RTT","section":"Mechanics","code":"Mech","department":"Mechanics","chargehand":"Chargehand – Mechanics","signoffs":["Workshop Foreman","Quality Controller","Chargehand – Mechanics"],"color":"#607d8b","customerMsg":"","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Road Test — completed and passed | Job: {job} | Date: {date}","owner":"workshop","active":true},{"id":"wash_repair","label":"Car Wash – Workshop Repairer","short":"CWR","section":"Car Wash – Workshop","code":"CWR","department":"Car Wash","chargehand":"Chargehand – Car Wash","signoffs":["Workshop Foreman","Customer Service","Security Officer","Chargehand – Car Wash"],"color":"#03a9f4","customerMsg":"Hello {customer}, your vehicle *{reg}* at {workshop} is now fully complete and ready for collection. Please ensure full payment is settled upon arrival. We look forward to seeing you. Thank you for choosing {workshop}!","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Car Wash (Workshop Repairer) — SERVICE COMPLETE, ready for collection | Job: {job} | Date: {date}","owner":"workshop","active":true},{"id":"wash_drivin","label":"Car Wash – Drive-in","short":"CWD","section":"Car Wash – Drive-in","code":"CWD","department":"Car Wash","chargehand":"Chargehand – Car Wash","signoffs":["Workshop Foreman","Customer Service","Security Officer","Chargehand – Car Wash"],"color":"#29b6f6","customerMsg":"Hello {customer}, your vehicle *{reg}* has been washed and is ready for collection at {workshop}. Thank you for choosing us!","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Car Wash (Drive-in) — complete, vehicle ready | Job: {job} | Date: {date}","owner":"workshop","active":true},{"id":"collection","label":"Collection Bay","short":"COL","section":"","code":"","department":"","chargehand":"","signoffs":[],"color":"#4caf50","customerMsg":"","opsMsg":"[{workshop} UPDATE] Vehicle *{reg}* | Owner: {owner} | Stage: Collection Bay — vehicle collected by owner | Job: {job} | Date: {date}","owner":"workshop","active":true}],"jobTypes":[{"id":"full_pb","name":"Panel Beating & Spray Painting","stages":["reception","handover","strip","pb","paint","polish","fit","detailing","wash_repair","collection"],"rework":false,"custom":false},{"id":"respray","name":"Respray without Panel Beating","stages":["reception","handover","strip","paint","polish","fit","detailing","wash_repair","collection"],"rework":false,"custom":false},{"id":"accident","name":"Accident Damaged","stages":["reception","handover","strip","pb","paint","polish","fit","detailing","mechanics","road_test","wash_repair","collection"],"rework":false,"custom":false},{"id":"mech","name":"Mechanical Only","stages":["reception","handover","mechanics","road_test","wash_repair","collection"],"rework":false,"custom":false},{"id":"detail","name":"Detailing & Wash","stages":["reception","handover","detailing","wash_repair","collection"],"rework":false,"custom":false},{"id":"drivin","name":"Drive-in Car Wash","stages":["reception","wash_drivin","collection"],"rework":false,"custom":false},{"id":"rework","name":"Rework (Customer Complaint)","stages":["reception","handover","wash_repair","collection"],"rework":true,"custom":false},{"id":"custom","name":"Custom","stages":["wash_repair","collection"],"rework":false,"custom":true}],"sections":[{"key":"stripping_fitting","label":"Stripping & Fitting","code":"SF","stages":["sf"],"active":false},{"key":"stripping","label":"Stripping","code":"STR","stages":["strip"],"active":true},{"key":"panel_beating","label":"Panel Beating","code":"PB","stages":["pb"],"active":true},{"key":"prep_painting","label":"Prep & Painting","code":"PnP","stages":["paint"],"active":true},{"key":"polishing_buffing","label":"Polishing & Buffing","code":"PoB","stages":["polish"],"active":true},{"key":"fitting","label":"Fitting","code":"FIT","stages":["fit"],"active":true},{"key":"detailing","label":"Detailing","code":"Det","stages":["detailing"],"active":true},{"key":"mechanics","label":"Mechanics","code":"Mech","stages":["mechanics","road_test"],"active":true},{"key":"car_wash_workshop","label":"Car Wash – Workshop","code":"CWR","stages":["wash_repair"],"active":true},{"key":"car_wash_drive_in","label":"Car Wash – Drive-in","code":"CWD","stages":["wash_drivin"],"active":true}],"departments":[{"name":"Stripping & Fitting","stages":["sf"],"active":false},{"name":"Stripping","stages":["strip"],"active":true},{"name":"Panel Beating","stages":["pb"],"active":true},{"name":"Preparation & Painting","stages":["paint"],"active":true},{"name":"Polishing & Buffing","stages":["polish"],"active":true},{"name":"Fitting","stages":["fit"],"active":true},{"name":"Detailing","stages":["detailing"],"active":true},{"name":"Mechanics","stages":["mechanics","road_test"],"active":true},{"name":"Car Wash","stages":["wash_repair","wash_drivin"],"active":true}],"source":"defaults"};
 
 function fillTpl(tpl, c, stage) {
   return (tpl || '')
@@ -622,7 +622,7 @@ function applyGarageConfig(g) {
   _genTemplateKeys.length = 0;
 
   g.stages.forEach(s => {
-    ALL_STAGES.push({ id: s.id, label: s.label, short: s.short, chargehand: s.chargehand || null, color: s.color || '', owner: s.owner || (s.id === 'reception' ? 'reception' : 'workshop') });
+    ALL_STAGES.push({ id: s.id, label: s.label, short: s.short, chargehand: s.chargehand || null, color: s.color || '', owner: s.owner || (s.id === 'reception' ? 'reception' : 'workshop'), active: s.active !== false });
     STAGE_SIGNOFFS[s.id] = s.signoffs || [];
     if (s.department) STAGE_DEPARTMENT[s.id] = s.department;
     // Message templates from the sheet
@@ -650,7 +650,7 @@ function applyGarageConfig(g) {
 // Live totals boxes (carried forward / done / balance), one per section
 function renderMetricFields() {
   const mk = (suffix, color) => SECTIONS.map(sec =>
-    `<div class="metric-item auto"><div class="metric-label">${sec.label}</div><input class="metric-input metric-auto" readonly tabindex="-1" data-key="${sec.key}_${suffix}"${color ? ` style="color:${color}"` : ''}><span class="auto-badge">AUTO</span></div>`).join('');
+    `<div class="metric-item auto" data-sec="${sec.key}"${sec.active === false ? ' data-legacy="1"' : ''}><div class="metric-label">${sec.label}</div><input class="metric-input metric-auto" readonly tabindex="-1" data-key="${sec.key}_${suffix}"${color ? ` style="color:${color}"` : ''}><span class="auto-badge">AUTO</span></div>`).join('');
   [['metricsAdd','add',''],['metricsDone','done','#1e8e3e'],['metricsBal','bal','#b45309']].forEach(([id, suf, col]) => {
     const el = document.getElementById(id); if (el) el.innerHTML = mk(suf, col);
   });
@@ -659,7 +659,7 @@ function renderMetricFields() {
 // Rework "responsible section" checkboxes — one per department that has a chargehand stage
 function renderReworkSections() {
   const el = document.getElementById('reworkSectionList'); if (!el) return;
-  el.innerHTML = DEPARTMENTS.map(d =>
+  el.innerHTML = DEPARTMENTS.filter(d => d.active !== false).map(d =>
     `<label class="section-chk"><input type="checkbox" value="${d.name.replace(/"/g,'&quot;')}"> ${d.name}</label>`).join('');
 }
 
@@ -801,6 +801,11 @@ function recalcTotals() {
     setMetric(k + '_done', totals[k].done);
     setMetric(k + '_bal',  totals[k].bal);
   });
+  // A retired section (e.g. the old combined Stripping & Fitting) only shows while cars are still in it
+  SECTIONS.filter(sec => sec.active === false).forEach(sec => {
+    const t = totals[sec.key], any = t && (t.add || t.done || t.bal);
+    document.querySelectorAll('.metric-item[data-sec="' + sec.key + '"]').forEach(el => { el.style.display = any ? '' : 'none'; });
+  });
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -860,14 +865,34 @@ function openAddCarModal() {
     </button>`).join('');
   // Render custom stage checklist
   const customList = document.getElementById('customStageList');
-  customList.innerHTML = ALL_STAGES.map(s => `
+  const locked = customLockedStages();
+  customList.innerHTML = ALL_STAGES.filter(s => s.active !== false || locked.includes(s.id)).map(s => {
+    const lk = locked.includes(s.id);
+    return `
     <label class="stage-check-item">
-      <input type="checkbox" value="${s.id}" id="cstg_${s.id}">
-      <label for="cstg_${s.id}">${s.label}</label>
-    </label>`).join('');
+      <input type="checkbox" value="${s.id}" id="cstg_${s.id}"${lk ? ' checked disabled' : ''}>
+      <label for="cstg_${s.id}">${s.label}${lk ? ' <span style="font-size:10px;color:#5f6368">(always included)</span>' : ''}</label>
+    </label>`; }).join('');
   document.getElementById('addCarModal').classList.remove('hidden');
   setTimeout(() => document.getElementById('modalReg').focus(), 100);
 }
+
+// ── Stage order, routing and rules for rework / custom jobs ──
+function stageActive(id) { const x = stageObj(id); return !x || x.active !== false; }
+function canonIndex(id) { const i = ALL_STAGES.findIndex(x => x.id === id); return i < 0 ? 9999 : i; }
+function mergeCanon(a, b) { return Array.from(new Set((a || []).concat(b || []))).sort((x, y) => canonIndex(x) - canonIndex(y)); }
+// The stages a set of responsible sections (departments) adds. A department
+// already covered by the fixed stages (e.g. Car Wash) adds nothing.
+function deptRouteStages(deptNames, fixed) {
+  const out = [];
+  (deptNames || []).forEach(n => {
+    const d = DEPARTMENTS.find(x => x.name === n); if (!d) return;
+    if (d.stages.some(id => (fixed || []).includes(id))) return;
+    d.stages.forEach(id => { if (stageActive(id) && !out.includes(id)) out.push(id); });
+  });
+  return out;
+}
+function customLockedStages() { const j = JOB_TYPES.find(x => x.custom); return j ? (j.stages || []) : []; }
 
 function isCustomType(id) { const j = JOB_TYPES.find(x => x.id === id); return j ? !!j.custom : id === 'custom'; }
 function isReworkType(id) { const j = JOB_TYPES.find(x => x.id === id); return j ? !!j.rework : id === 'rework'; }
@@ -932,7 +957,8 @@ function commitAddCar(jtId) {
 
   let stages;
   if (isCustomType(jtId)) {
-    stages = ALL_STAGES.map(s => s.id).filter(id => document.getElementById('cstg_' + id)?.checked);
+    const lockedStages = customLockedStages();
+    stages = ALL_STAGES.map(s => s.id).filter(id => lockedStages.includes(id) || document.getElementById('cstg_' + id)?.checked);
     if (stages.length < 2) { showToast('Select at least 2 stages'); return; }
   } else {
     stages = JOB_TYPES.find(j => j.id === jtId).stages;
@@ -946,9 +972,12 @@ function commitAddCar(jtId) {
     reworkSections = Array.from(document.querySelectorAll('#reworkFields .section-chk input:checked')).map(el=>el.value);
     if (!reworkComplaint) { showToast('Please describe the complaint'); return; }
     if (!reworkSections.length) { showToast('Select at least one responsible section'); return; }
-    // Rework follows the pipeline defined for the Rework job type (Job Types sheet)
+    // Rework goes straight to the responsible sections: the Rework job type's fixed
+    // stages (receiving, handover, car wash, collection) plus the stages of each
+    // section ticked, in workshop order — no unrelated stages.
     const rwType = JOB_TYPES.find(j => j.rework);
-    stages = (rwType && rwType.stages.length ? rwType.stages : ALL_STAGES.map(x => x.id)).slice();
+    const fixed = (rwType && rwType.stages.length ? rwType.stages : ALL_STAGES.filter(x => x.active !== false).map(x => x.id)).slice();
+    stages = mergeCanon(fixed, deptRouteStages(reworkSections, fixed));
   }
 
   const id = ++cid;
@@ -1031,9 +1060,10 @@ function refreshSoHint(c) {
   el.innerHTML = pre.ok ? '' : `<div style="font-size:11px;color:#b06000;background:#fff8e1;border:1px solid #ffe0b2;border-radius:6px;padding:6px 10px;margin-bottom:6px">⚠ Fill in ${pre.missing.join(' and ')} before signing off</div>`;
 }
 
-function openPinModal(carId, role) {
+function openPinModal(carId, role, opts) {
+  opts = opts || {};
   const _c = cars.find(x => x.id === carId);
-  if (_c) {
+  if (_c && !opts.purpose) {
     const pre = signoffPrereqs(_c);
     if (!pre.ok) {
       showToast('Before signing off, fill in: ' + pre.missing.join(' and '));
@@ -1052,7 +1082,8 @@ function openPinModal(carId, role) {
     return;
   }
   // Strict eligibility — never fall back to "everyone".
-  let display = staff.filter(p => canSignAs(p, role));
+  const _roles = opts.roles || [role];
+  let display = staff.filter(p => _roles.some(r => canSignAs(p, r)));
   const seenN = {};
   display = display.filter(p => seenN[p.name] ? false : (seenN[p.name] = true));
   const roleLabelForDisplay = false;
@@ -1071,9 +1102,9 @@ function openPinModal(carId, role) {
     return;
   }
 
-  _pinContext = { carId, role };
+  _pinContext = { carId, role, purpose: opts.purpose || '', depts: opts.depts || [] };
   _pinEntry = '';
-  document.getElementById('pinRoleLabel').textContent = 'Signing as: ' + role;
+  document.getElementById('pinRoleLabel').textContent = opts.label || ('Signing as: ' + role);
   document.getElementById('pinError').textContent = '';
   const sel = document.getElementById('pinNameSelect');
   sel.innerHTML = '<option value="">Select your name...</option>' +
@@ -1218,8 +1249,9 @@ async function validatePin() {
       return;
     }
 
-    // PIN correct — record sign-off
-    const { carId, role } = _pinContext;
+    // PIN correct
+    const { carId, role, purpose, depts } = _pinContext;
+    if (purpose === 'addSection') { applyAddSections(carId, depts, name, result.mode); closePinModal(); return; }
     const c = cars.find(c => c.id === carId);
     if (c) {
       if (!c.signoffs) c.signoffs = {};
@@ -1554,6 +1586,10 @@ function renderStageDetail(c) {
         </div>
       </div>`;
       html += `<button class="btn-hold" onclick="showHoldSetup(${c.id})">⏸ Place on hold — awaiting spares</button>`;
+    }
+
+    if (canAddSection(c)) {
+      html += `<button class="btn-hold" style="color:#c0392b;border-color:#f5c6c6" onclick="openAddSection(${c.id})">＋ Add another section to this rework</button>`;
     }
 
     // Advance — only if signed (or no signoffs required)
@@ -2340,6 +2376,55 @@ document.getElementById('customStageList').addEventListener('change', function()
     document.getElementById('customStageWrap').appendChild(b);
   }
 });
+
+// ═══════════════════════════════════════════════════════════════════════
+// REWORK — add another responsible section while the job is running
+// New stages go in workshop order but never before the stage after the car's
+// current one; the Car Wash always stays last. Needs a Foreman / Senior PIN.
+// ═══════════════════════════════════════════════════════════════════════
+function availableSections(c) {
+  return DEPARTMENTS.filter(d => d.active !== false && deptRouteStages([d.name], c.stages).length);
+}
+function canAddSection(c) {
+  if (!c.isRework || c.collected || c.onHold) return false;
+  const idx = c.stages.indexOf(c.currentStageId);
+  if (idx < 0 || idx > c.stages.length - 3) return false;   // at the car wash or later: too late
+  return availableSections(c).length > 0;
+}
+function closeAddSection() { const m = document.getElementById('addSecModal'); if (m) m.remove(); }
+function openAddSection(carId) {
+  const c = cars.find(x => x.id === carId); if (!c || !canAddSection(c)) return;
+  closeAddSection();
+  const m = document.createElement('div');
+  m.id = 'addSecModal';
+  m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9998;display:flex;align-items:center;justify-content:center;padding:16px';
+  m.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:420px;width:100%;padding:20px;max-height:85vh;overflow:auto">
+    <div style="font-size:16px;font-weight:700;color:#202124">Add a section to this rework</div>
+    <div style="font-size:12px;color:#5f6368;margin:4px 0 12px">${c.reg} — tick the section(s) that also need to work on it. They are added in workshop order, after the current stage. A Workshop Foreman or ${SENIOR_ROLE} must approve.</div>
+    ${availableSections(c).map(d => `<label class="section-chk" style="margin-bottom:6px"><input type="checkbox" class="addsec-chk" value="${d.name.replace(/"/g,'&quot;')}"> ${d.name}</label>`).join('')}
+    <div style="display:flex;gap:8px;margin-top:14px">
+      <button type="button" onclick="closeAddSection()" style="flex:1;padding:10px;background:none;border:1px solid #dadce0;border-radius:8px;font-size:13px;color:#5f6368;cursor:pointer">Cancel</button>
+      <button type="button" onclick="confirmAddSection(${c.id})" style="flex:2;padding:10px;background:#c0392b;border:none;border-radius:8px;font-size:13px;font-weight:600;color:#fff;cursor:pointer">Continue — approve with PIN</button>
+    </div></div>`;
+  document.body.appendChild(m);
+}
+function confirmAddSection(carId) {
+  const depts = Array.from(document.querySelectorAll('#addSecModal .addsec-chk:checked')).map(el => el.value);
+  if (!depts.length) { showToast('Tick at least one section'); return; }
+  closeAddSection();
+  openPinModal(carId, 'Workshop Foreman', { purpose: 'addSection', roles: ['Workshop Foreman', SENIOR_ROLE], depts, label: 'Approve adding: ' + depts.join(', ') });
+}
+function applyAddSections(carId, depts, who, mode) {
+  const c = cars.find(x => x.id === carId); if (!c) return;
+  const add = deptRouteStages(depts, c.stages);
+  if (!add.length) { showToast('Nothing to add'); return; }
+  const idx = c.stages.indexOf(c.currentStageId);
+  c.stages = c.stages.slice(0, idx + 1).concat(mergeCanon(c.stages.slice(idx + 1), add));
+  c.reworkSections = Array.from(new Set((c.reworkSections || []).concat(depts)));
+  logEvent(c, `Section added to rework: ${depts.join(', ')} — approved by ${who}${mode === 'offline' ? ' (offline)' : ''}`);
+  saveState(); renderCars(); markDirty();
+  showToast('✓ Added: ' + depts.join(', '));
+}
 
 // ═══════════════════════════════════════════════════════════════════════
 // RECEPTION ↔ WORKSHOP HANDOFF

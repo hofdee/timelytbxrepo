@@ -2676,7 +2676,8 @@ async function pullOpenCars(manual) {
         stageEstimates: x.stageEstimates || {}, stageCustodians: x.stageCustodians || {},
         statusLog: (x.statusLog || []).concat([{ time: now8(), day: today, event: 'Restored from the server (not on this device)', stage: x.currentStageId }]),
         onHold: false, onHoldLog: [], signoffs: x.signoffs || {}, collapsed: true,
-        prevVisits: getPreviousVisits(x.reg), restored: true
+        prevVisits: getPreviousVisits(x.reg), restored: true,
+        incomingId: x.incomingId || undefined, handoff: x.handoff || undefined
       });
       added++;
     });
@@ -2684,7 +2685,12 @@ async function pullOpenCars(manual) {
     if (added) {
       renderCars(); recalcTotals(); updateProgress(); saveState(); markDirty();
       showToast('✓ ' + added + ' unfinished vehicle' + (added > 1 ? 's' : '') + ' brought in from the server');
-    } else if (manual) showToast('No missing cars — this device is up to date');
+    } else if (manual) {
+      const m = j.meta || {}, total = (j.data || []).length;
+      if (!total && !m.lastSync) showToast('The server has no vehicles on record yet — the workshop device has not synced');
+      else if (!total) showToast('Nothing unfinished on the server (last sync report: ' + (m.lastSync || 'none') + ')');
+      else showToast('Up to date — all ' + total + ' unfinished car' + (total > 1 ? 's' : '') + ' on the server are already here (last sync report: ' + (m.lastSync || 'none') + ')');
+    }
   } catch (e) {
     if (manual) showToast(e && e.name === 'AbortError' ? 'Server is slow — try again shortly' : 'Could not reach the server');
   } finally { _pullBusy = false; }

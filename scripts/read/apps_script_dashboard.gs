@@ -445,7 +445,9 @@ function doGet(e) {
     // Unfinished cars the server knows about (for a device that opens without them).
     if (action === 'open_cars') {
       if (!verifyFormToken(params.token || '')) return corsResponse({ ok: false, error: 'Invalid form token' });
-      return corsResponse({ ok: true, data: getOpenCars_(parseInt(params.days || '14') || 14) });
+      const meta = {};
+      const data = getOpenCars_(parseInt(params.days || '14') || 14, meta);
+      return corsResponse({ ok: true, data: data, meta: meta });
     }
 
     // Incoming cars (reception → workshop). Form token only.
@@ -1396,7 +1398,8 @@ function getAllData(ss) {
 // and has not reached the last stage of its job. Only what the sheets hold can
 // be rebuilt: current stage, sign-offs, custodian/estimate and the event log.
 // ═══════════════════════════════════════════════════════════════════════
-function getOpenCars_(days) {
+function getOpenCars_(days, meta) {
+  meta = meta || {};
   const ss = getSheet();
   const tz = Session.getScriptTimeZone();
   const normReg = v => (v || '').toString().toUpperCase().replace(/\s+/g, '');
@@ -1413,8 +1416,7 @@ function getOpenCars_(days) {
     return { rows: vals.slice(h + 1), idx };
   };
 
-  const vh = table('Vehicle History', 'Reg #');
-  if (!vh) return [];
+  const vh = table('Vehicle History', 'Reg #') || { rows: [], idx: {} };
   const g = getGarageConfig_(false);
   const cutoff = Utilities.formatDate(new Date(Date.now() - days * 24 * 3600 * 1000), tz, 'yyyy-MM-dd');
   const jobById = {}; (g.jobTypes || []).forEach(j => { jobById[j.id] = j; });
@@ -1422,9 +1424,12 @@ function getOpenCars_(days) {
 
   // 1. candidates from Vehicle History
   const cand = {};
+  const histLast = {};   // reg -> latest Last Seen (any row), so the Incoming step can tell if history already knows a visit
   vh.rows.forEach(r => {
     const reg = normReg(r[vh.idx['reg #']]);
     if (!reg) return;
+    const ls = dstr(r[vh.idx['last seen']]);
+    if (ls) { if (!histLast[reg] || ls > histLast[reg]) histLast[reg] = ls; if (!meta.lastSync || ls > meta.lastSync) meta.lastSync = ls; }
     if ((r[vh.idx['collected']] || '').toString().trim().toLowerCase() === 'yes') return;
     const last = dstr(r[vh.idx['last seen']]);
     if (!last || last < cutoff) return;
@@ -1441,7 +1446,7 @@ function getOpenCars_(days) {
       statusLog: [], signoffs: {}, stageCustodians: {}, stageEstimates: {}, _seen: [] };
   });
   const regs = Object.keys(cand);
-  if (!regs.length) return [];
+  meta.fromHistory = regs.length;
 
   // 2. events, sign-offs, custodian/estimate per stage from Stage Transitions
   const stt = table('Stage Transitions', 'Day ID');
@@ -1503,5 +1508,41 @@ function getOpenCars_(days) {
     delete c._seen; delete c.fixedStages;
     out.push(c);
   });
+
+  // 5. Cars accepted by the workshop from reception that the daily sync has not reported yet.
+  //    The Incoming sheet knows them (job type, stages, reception sign-offs); history does not.
+  let fromIncoming = 0;
+  const inc = ss.getSheetByName('Incoming');
+  if (inc && inc.getLastRow() > 1) {
+    const rows = inc.getRange(2, 1, inc.getLastRow() - 1, 11).getValues();
+    const ownerOf = {}; (g.stages || []).forEach(st => { ownerOf[st.id] = st.owner || (st.id === 'reception' ? 'reception' : 'workshop'); });
+    const latest = {};   // newest accepted row per reg
+    rows.forEach(r => {
+      if ((r[7] || '').toString() !== 'Accepted') return;
+      const reg = normReg(r[2]); if (!reg) return;
+      const t = Date.parse(r[8] instanceof Date ? r[8].toISOString() : r[8]) || 0;
+      if (!t || t < Date.now() - days * 24 * 3600 * 1000) return;
+      if (!latest[reg] || t > latest[reg].t) latest[reg] = { t: t, r: r };
+    });
+    Object.keys(latest).forEach(reg => {
+      const accDay = Utilities.formatDate(new Date(latest[reg].t), tz, 'yyyy-MM-dd');
+      if (histLast[reg] && histLast[reg] >= accDay) return;         // the daily sync already reported this visit
+      let x = null; try { x = JSON.parse(latest[reg].r[10]); } catch (e) {}
+      if (!x || !(x.stages || []).length || x.stages.some(id => !knownStage[id])) return;
+      let first = x.stages.find(id => ownerOf[id] !== 'reception'); if (!first) first = x.stages[x.stages.length - 1];
+      const incomingId = (latest[reg].r[0] || '').toString();
+      const car = { reg: x.reg || latest[reg].r[2], ownerName: x.ownerName || '', ownerPhone: x.ownerPhone || '', jobType: x.jobType || '',
+        currentStageId: first, job: x.job || '', lastSeen: accDay, stages: x.stages.slice(), isRework: !!x.isRework,
+        reworkComplaint: x.reworkComplaint || '', reworkSections: x.reworkSections || [], approx: false,
+        statusLog: (x.statusLog || []).concat([{ time: Utilities.formatDate(new Date(latest[reg].t), tz, 'HH:mm'), day: accDay, event: 'Accepted by workshop from reception', stage: first }]),
+        signoffs: x.signoffs || {}, stageCustodians: {}, stageEstimates: x.stageEstimates || {}, custodian: '', estimate: x.estimate || '',
+        incomingId: incomingId, handoff: { stage: first, incomingId: incomingId }, fromIncoming: true };
+      const at = out.findIndex(o => normReg(o.reg) === reg);
+      if (at >= 0) out.splice(at, 1);                                  // an older, unfinished visit of the same car: the new visit wins
+      out.push(car); fromIncoming++;
+    });
+  }
+  meta.fromIncoming = fromIncoming;
+  meta.total = out.length;
   return out;
 }

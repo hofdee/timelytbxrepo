@@ -1109,8 +1109,11 @@ function writeVehicleHistory(ss, data) {
       const i  = idxOf[reg];
       const ex = allData[i];
       while (ex.length < 14) ex.push('');
-      const visits   = parseInt(ex[3]||'0') + 1;
-      const reworks  = parseInt(ex[4]||'0') + (v.isRework ? 1 : 0);
+      // A day is synced many times; only the first sync of a day is a new visit.
+      const lastSeen = ex[6] instanceof Date ? Utilities.formatDate(ex[6], Session.getScriptTimeZone(), 'yyyy-MM-dd') : (ex[6]||'').toString().substring(0, 10);
+      const newDay   = lastSeen !== (data.date||'').toString().substring(0, 10);
+      const visits   = parseInt(ex[3]||'0') + (newDay ? 1 : 0);
+      const reworks  = parseInt(ex[4]||'0') + (newDay && v.isRework ? 1 : 0);
       const prevHist = ex[12]||'';
       const prevSO   = ex[13]||'';
       const upd = [
@@ -1119,8 +1122,8 @@ function writeVehicleHistory(ss, data) {
         ex[5]||data.date, data.date,
         v.jobType||'', v.currentStageId||'',
         v.job||'', v.collected?'Yes':'No', v.collectedAt||'',
-        prevHist + (prevHist?' ||| ':'') + `[${data.date}] ` + stageHistory,
-        prevSO   + (prevSO  ?' ||| ':'') + signoffStr.join(' || ')
+        mergeSegs_(prevHist, `[${data.date}] `, stageHistory, true),
+        mergeSegs_(prevSO,   `[${data.date}] `, signoffStr.join(' || '), false)
       ];
       for (let c = 0; c < 14; c++) ex[c] = upd[c];
       if (minChanged < 0 || i < minChanged) minChanged = i;
@@ -1132,8 +1135,8 @@ function writeVehicleHistory(ss, data) {
         data.date, data.date,
         v.jobType||'', v.currentStageId||'',
         v.job||'', v.collected?'Yes':'No', v.collectedAt||'',
-        `[${data.date}] ` + stageHistory,
-        signoffStr.join(' || ')
+        mergeSegs_('', `[${data.date}] `, stageHistory, true),
+        mergeSegs_('', `[${data.date}] `, signoffStr.join(' || '), false)
       ]);
     }
   });
@@ -1144,6 +1147,23 @@ function writeVehicleHistory(ss, data) {
     ws.getRange(minChanged + 1, 1, block.length, 14).setValues(block);
   }
   appendRows_(ws, newRows);
+}
+
+// A Vehicle History "lifetime" cell is a list of per-day entries joined by ' ||| ', each starting
+// with "[date] ". A day is synced many times, so today's entry is REPLACED, never added again
+// (adding it each sync grew the cell past Sheets' 50,000-character limit). Exact repeats left by
+// the old behaviour are dropped, and the oldest entries go first if the cell still gets too long.
+const CELL_CAP_ = 45000;
+function mergeSegs_(prev, prefix, fresh, keepEmpty) {
+  const seen = {}, out = [];
+  (prev || '').toString().split(' ||| ').forEach(sg => {
+    if (!sg || sg.indexOf(prefix) === 0 || seen[sg]) return;
+    seen[sg] = true; out.push(sg);
+  });
+  if (fresh || keepEmpty) out.push(prefix + (fresh || ''));
+  while (out.length > 1 && out.join(' ||| ').length > CELL_CAP_) out.shift();
+  const r = out.join(' ||| ');
+  return r.length > CELL_CAP_ ? r.slice(r.length - CELL_CAP_) : r;
 }
 
 // ═══════════════════════════════════════════════════════════════════════

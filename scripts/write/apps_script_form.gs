@@ -1500,6 +1500,9 @@ function deleteRowsByCol(ws, colIdx, matchVal) {
     if (norm(col[i][0]) === target) {
       let j = i;
       while (j - 1 >= 1 && norm(col[j - 1][0]) === target) j--;
+      // Sheets will not delete every non-frozen row. If this block reaches the very
+      // bottom of the sheet (a sheet holding only this day's rows), keep a spare row.
+      if (i + 1 >= ws.getMaxRows()) ws.insertRowsAfter(ws.getMaxRows(), 1);
       ws.deleteRows(j + 1, i - j + 1);
       i = j - 1;
     } else i--;

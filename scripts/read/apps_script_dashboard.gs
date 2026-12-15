@@ -396,6 +396,18 @@ function doGet(e) {
       return corsResponse({ ok:true, data: getBillingData(ss) });
     }
 
+    // Per-vehicle finance search and card — same permission as the other finance views.
+    if (action === 'finance_vehicle_search' || action === 'finance_vehicle') {
+      const ss = getSheet();
+      const person = verifyFinancePerson(ss, params.name||'', params.pin||'');
+      if (!person) return corsResponse({ ok:false, error:'Invalid finance PIN' });
+      const perm = getFinancePermissionMatrix(ss);
+      if (!financeCan(perm, 'View Job Costing / Reports', person.role)) {
+        return corsResponse({ ok:false, error:'Not authorized to view job costing' });
+      }
+      return corsResponse({ ok:true, data: action === 'finance_vehicle' ? getVehicleFinance_(ss, params.reg||'') : searchFinanceVehicles_(ss, params.q||'') });
+    }
+
     // Minimal config needed to build the client-side budget-alert WhatsApp
     // link — gated by the general Finance PIN only, no individual PIN needed
     if (action === 'finance_alert_config') {
@@ -556,6 +568,8 @@ function doGet(e) {
       case 'rework':       return corsResponse({ ok:true, data: getReworkData(ss) });
       case 'followups':    return corsResponse({ ok:true, data: getFollowUpsData(ss) });
       case 'vehicle':      return corsResponse({ ok:true, data: getVehicleHistory(ss, params.reg||'') });
+      case 'vehicle_finance':        return corsResponse({ ok:true, data: getVehicleFinance_(ss, params.reg||'') });
+      case 'vehicle_finance_search': return corsResponse({ ok:true, data: searchFinanceVehicles_(ss, params.q||'') });
       case 'custodian_performance': return corsResponse({ ok:true, data: getCustodianPerformance(ss) });
       case 'attendance':   return corsResponse({ ok:true, data: getAttendanceData(ss) });
       case 'all':          return corsResponse({ ok:true, data: getAllData(ss) });
@@ -1232,7 +1246,10 @@ function getActiveJobsFinance(ss) {
       jobCosting[reg.toUpperCase().replace(/\s+/g,'')] = {
         estimate: parseFloat(r[1]) || 0, setBy: r[2]||'', setAt: r[3]||'',
         blocked: (r[4]||'').toString().trim().toLowerCase() === 'yes',
-        approvedCeiling: parseFloat(r[5]) || 0, approvedBy: r[6]||'', approvedAt: r[7]||''
+        approvedCeiling: parseFloat(r[5]) || 0, approvedBy: r[6]||'', approvedAt: r[7]||'',
+        // Original estimate = the first figure ever set (older rows: the figure on file when tracking began)
+        original: (r[8] === '' || r[8] == null) ? (parseFloat(r[1]) || 0) : (parseFloat(r[8]) || 0),
+        originalAt: fmtStamp_(r[9]) || fmtStamp_(r[3]), revisions: parseInt(r[10]) || 0
       };
     });
   }
@@ -1272,6 +1289,8 @@ function getActiveJobsFinance(ss) {
       ownerName: p.ownerName || '',
       stageLabel: p.stageLabel || '',
       estimate, actual, variance, status,
+      originalEstimate: jc.original || 0, originalSetAt: (jc.originalAt || '').toString().substring(0,10),
+      estimateSetAt: fmtStamp_(jc.setAt).substring(0,10), revisions: jc.revisions || 0,
       setBy: jc.setBy || '',
       approvedCeiling: jc.approvedCeiling || 0,
       approvedBy: jc.approvedBy || '',
@@ -1294,6 +1313,102 @@ function getCostEntriesRaw(ss) {
       reg: r[0], category: r[1]||'Other', amount: parseFloat(r[3])||0,
       enteredBy: r[4]||'', date: r[6] instanceof Date ? fmtDate(r[6]) : (r[6]||'').toString().substring(0,10)
     }));
+}
+
+function fmtStamp_(v) {
+  if (!v) return '';
+  if (v instanceof Date) return Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm');
+  return v.toString();
+}
+
+// ── Per-vehicle finance card & search ────────────────────────────────────
+// Everything one vehicle has in Finance: the estimate (original + current),
+// every cost entry, the invoice, every payment and any rework charge. Dated,
+// so the page can show the position "as at" any day. Totals are worked out
+// client-side from these rows.
+function getVehicleFinance_(ss, regIn) {
+  const clean = v => (v||'').toString().toUpperCase().replace(/\s+/g,'');
+  const key = clean(regIn);
+  if (!key) return null;
+  const tz = Session.getScriptTimeZone();
+  const dateOf = v => v instanceof Date ? Utilities.formatDate(v, tz, 'yyyy-MM-dd') : (v||'').toString().substring(0,10);
+  const timeOf = v => v instanceof Date ? Utilities.formatDate(v, tz, 'HH:mm') : (v||'').toString().substring(0,5);
+  const rowsOf = name => { const ws = ss.getSheetByName(name); return ws && ws.getLastRow() > 1 ? ws.getDataRange().getValues().slice(1) : []; };
+
+  const out = { reg: '', ownerName: '', stage: '', collected: false, estimate: null, costs: [], invoice: null, payments: [], reworkCharged: 0, found: false };
+  const g = (typeof getGarageConfig_ === 'function') ? getGarageConfig_(false) : { stages: [] };
+  const stageLabel = {}; (g.stages || []).forEach(st => { stageLabel[st.id] = st.label || st.id; });
+
+  rowsOf('Vehicle History').forEach(r => {
+    if (clean(r[0]) !== key) return;
+    out.reg = (r[0]||'').toString(); out.ownerName = (r[1]||'').toString();
+    const st = (r[8]||'').toString(); out.stage = stageLabel[st] || st;
+    out.collected = (r[10]||'').toString().trim().toLowerCase() === 'yes'; out.found = true;
+  });
+  rowsOf('Job Costing').forEach(r => {
+    if (clean(r[0]) !== key) return;
+    out.reg = out.reg || (r[0]||'').toString(); out.found = true;
+    const cur = parseFloat(r[1]) || 0;
+    out.estimate = {
+      current: cur, setBy: (r[2]||'').toString(), setAt: fmtStamp_(r[3]),
+      original: (r[8] === '' || r[8] == null) ? cur : (parseFloat(r[8]) || 0),
+      originalAt: fmtStamp_(r[9]) || fmtStamp_(r[3]), revisions: parseInt(r[10]) || 0,
+      blocked: (r[4]||'').toString().trim().toLowerCase() === 'yes',
+      approvedCeiling: parseFloat(r[5]) || 0, approvedBy: (r[6]||'').toString(), approvedAt: fmtStamp_(r[7])
+    };
+  });
+  rowsOf('Cost Entries').forEach(r => {
+    if (clean(r[0]) !== key) return;
+    out.reg = out.reg || (r[0]||'').toString(); out.found = true;
+    out.costs.push({ date: dateOf(r[6]), time: timeOf(r[7]), category: (r[1]||'Other').toString(), description: (r[2]||'').toString(),
+      amount: parseFloat(r[3]) || 0, by: (r[4]||'').toString() });
+  });
+  rowsOf('Revenue').forEach(r => {
+    if (clean(r[0]) !== key) return;
+    out.reg = out.reg || (r[0]||'').toString(); out.found = true;
+    out.invoice = { amount: parseFloat(r[1]) || 0, ref: (r[2]||'').toString(), by: (r[3]||'').toString(), at: fmtStamp_(r[4]).substring(0,16),
+      previous: (r[5] === '' || r[5] == null) ? null : (parseFloat(r[5]) || 0) };
+  });
+  rowsOf('Payments').forEach(r => {
+    if (clean(r[0]) !== key) return;
+    out.reg = out.reg || (r[0]||'').toString(); out.found = true;
+    out.payments.push({ date: dateOf(r[6]), time: timeOf(r[7]), amount: parseFloat(r[1]) || 0, method: (r[2]||'').toString(),
+      reference: (r[3]||'').toString(), by: (r[4]||'').toString() });
+  });
+  // Rework charged: latest outcome per complaint (same rule as the Billing tab)
+  const rw = {};
+  getReworkData(ss).forEach(r => {
+    if (clean(r['Reg #']) !== key) return;
+    const c = (r['Complaint']||'').toString().trim();
+    const o = (r['Billing Outcome']||'').toString().trim().toLowerCase();
+    if (!rw[c]) rw[c] = 0;
+    if (o) rw[c] = o === 'absorbed' ? 0 : (parseFloat(r['Amount Charged']) || 0);
+  });
+  out.reworkCharged = Math.round(Object.keys(rw).reduce((t, c) => t + rw[c], 0) * 100) / 100;
+  out.costs.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  out.payments.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  if (!out.reg) out.reg = regIn.toString().trim().toUpperCase();
+  return out;
+}
+
+// Suggestions for the search box: registrations or owner names containing the text.
+function searchFinanceVehicles_(ss, q) {
+  const clean = v => (v||'').toString().toUpperCase().replace(/\s+/g,'');
+  const needle = clean(q), nameNeedle = (q||'').toString().trim().toLowerCase();
+  if (!needle) return [];
+  const found = {};
+  const add = (reg, owner) => {
+    const k = clean(reg); if (!k) return;
+    if (!found[k]) found[k] = { reg: reg.toString().trim(), ownerName: '' };
+    if (owner && !found[k].ownerName) found[k].ownerName = owner.toString();
+  };
+  const rowsOf = name => { const ws = ss.getSheetByName(name); return ws && ws.getLastRow() > 1 ? ws.getDataRange().getValues().slice(1) : []; };
+  rowsOf('Vehicle History').forEach(r => add(r[0], r[1]));
+  ['Job Costing', 'Cost Entries', 'Revenue', 'Payments'].forEach(n => rowsOf(n).forEach(r => add(r[0], '')));
+  const res = Object.keys(found).map(k => found[k]).filter(x => clean(x.reg).indexOf(needle) >= 0 ||
+    (nameNeedle.length >= 2 && x.ownerName.toLowerCase().indexOf(nameNeedle) >= 0));
+  res.sort((a, b) => (clean(a.reg) === needle ? 0 : 1) - (clean(b.reg) === needle ? 0 : 1) || a.reg.localeCompare(b.reg));
+  return res.slice(0, 15);
 }
 
 // Everything the Billing & Revenue tab needs; period filtering and the

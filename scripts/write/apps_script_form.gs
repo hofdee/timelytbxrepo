@@ -504,9 +504,13 @@ function getOrCreateJobCostingSheet(ss) {
   let ws = ss.getSheetByName('Job Costing');
   if (!ws) {
     ws = ss.insertSheet('Job Costing');
-    const hdrs = ['Reg #','Estimate Vehicle Cost','Set By','Set At','Blocked','Approved Ceiling','Approved By','Approved At'];
+    const hdrs = ['Reg #','Estimate Vehicle Cost','Set By','Set At','Blocked','Approved Ceiling','Approved By','Approved At','Original Estimate','Original Set At','Revisions'];
     ws.appendRow(hdrs);
     formatHeaderRow(ws, 1, hdrs.length);
+  } else if (ws.getLastColumn() < 11 || (ws.getRange(1, 9).getValue() || '') === '') {
+    // Older sheet: add the columns that keep the ORIGINAL estimate (for estimation-efficiency reporting)
+    ws.getRange(1, 9, 1, 3).setValues([['Original Estimate','Original Set At','Revisions']]);
+    formatHeaderRow(ws, 1, 11);
   }
   return ws;
 }
@@ -626,10 +630,18 @@ function handleSetEstimate(ss, params) {
     if ((data[i][0]||'').toString().toUpperCase().replace(/\s+/g,'') === cleanReg) { rowIdx = i+1; break; }
   }
   const now = new Date();
+  const stamp = Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm');
   if (rowIdx > 0) {
-    ws.getRange(rowIdx, 1, 1, 4).setValues([[reg, estimate, person.name, Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm')]]);
+    // Keep the first figure ever set as the "original" (rows from before this existed: the figure on file now)
+    const ex = ws.getRange(rowIdx, 1, 1, 11).getValues()[0];
+    const had = parseFloat(ex[1]) || 0;
+    const orig = (ex[8] === '' || ex[8] == null) ? had : ex[8];
+    const origAt = (ex[9] === '' || ex[9] == null) ? (ex[3] instanceof Date ? Utilities.formatDate(ex[3], Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm') : ex[3]) : ex[9];
+    const revs = (parseInt(ex[10]) || 0) + (had !== estimate ? 1 : 0);
+    ws.getRange(rowIdx, 1, 1, 4).setValues([[reg, estimate, person.name, stamp]]);
+    ws.getRange(rowIdx, 9, 1, 3).setValues([[orig, origAt, revs]]);
   } else {
-    ws.appendRow([reg, estimate, person.name, Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm'), 'No', '', '', '']);
+    ws.appendRow([reg, estimate, person.name, stamp, 'No', '', '', '', estimate, stamp, 0]);
   }
 
   const evalResult = evaluateBudget(ss, reg);

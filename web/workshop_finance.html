@@ -166,6 +166,7 @@ tr:last-child td{border-bottom:none}
 
   <div class="nav">
     <div class="nav-tab active" onclick="sw('active')">Active Jobs</div>
+    <div class="nav-tab" onclick="sw('vehicle')">Vehicle Finance</div>
     <div class="nav-tab" onclick="sw('costentry')">Cost Entry</div>
     <div class="nav-tab" onclick="sw('approvals')">Pending Approvals</div>
     <div class="nav-tab" onclick="sw('reports')">Reports</div>
@@ -178,6 +179,26 @@ tr:last-child td{border-bottom:none}
       <div class="card">
         <div class="card-title"><svg viewBox="0 0 24 24"><path d="M5 17H3a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v9a2 2 0 01-2 2h-3"/><circle cx="7.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>Active Jobs — Estimate vs Actual</div>
         <div id="activeJobsContent"><div class="loading"><div class="spinner"></div>Loading...</div></div>
+      </div>
+    </div>
+
+    <div class="panel" id="panel-vehicle">
+      <div class="card">
+        <div class="card-title"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>Vehicle Finance — estimate vs actual, invoice vs receipts</div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+          <div style="flex:1;min-width:220px;position:relative">
+            <label class="form-label">Registration or owner</label>
+            <input class="form-input" id="vfQuery" placeholder="e.g. ABC 1234 or owner name" autocomplete="off" oninput="vfSuggestSoon()" onkeydown="if(event.key==='Enter')vfGo()">
+            <div id="vfSuggest" style="position:absolute;left:0;right:0;top:100%;z-index:5;background:#fff;border:1px solid var(--border);border-radius:8px;display:none;max-height:260px;overflow:auto"></div>
+          </div>
+          <div>
+            <label class="form-label">As at (optional)</label>
+            <input class="form-input" type="date" id="vfAsAt" onchange="vfRender()">
+          </div>
+          <button class="form-submit" style="width:auto;padding:10px 18px" onclick="vfGo()">Search</button>
+          <button class="form-submit" style="width:auto;padding:10px 14px;background:#fff;color:var(--text);border:1px solid var(--border)" onclick="document.getElementById('vfAsAt').value='';vfRender()">Today</button>
+        </div>
+        <div id="vfResult" style="margin-top:16px"><div class="empty"><div class="empty-icon">🔎</div><p>Search a vehicle to see its estimate, costs, invoice, receipts and profit. Pick an "as at" date to see the position on that day.</p></div></div>
       </div>
     </div>
 
@@ -229,6 +250,8 @@ tr:last-child td{border-bottom:none}
           <button class="rpt-period-btn" data-period="week"  onclick="reportsPeriod('week')"  style="padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">This Week</button>
           <button class="rpt-period-btn" data-period="month" onclick="reportsPeriod('month')" style="padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">This Month</button>
           <button class="rpt-period-btn" data-period="all"   onclick="reportsPeriod('all')"   style="padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">All Time</button>
+          <button class="rpt-period-btn" data-period="range" onclick="reportsPeriod('range')" style="padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">Custom range</button>
+          <span id="rptRange" style="display:none;align-items:center;gap:6px;font-size:12px;color:var(--text2)">From <input type="date" class="rng-from form-input" style="width:auto;padding:5px 8px" onchange="rangeChanged(this)"> to <input type="date" class="rng-to form-input" style="width:auto;padding:5px 8px" onchange="rangeChanged(this)"></span>
         </div>
         <div id="reportsContent"><div class="loading"><div class="spinner"></div>Loading...</div></div>
       </div>
@@ -242,6 +265,8 @@ tr:last-child td{border-bottom:none}
           <button class="bill-period-btn" data-period="week"  onclick="billingPeriod('week')"  style="padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">This Week</button>
           <button class="bill-period-btn" data-period="month" onclick="billingPeriod('month')" style="padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">This Month</button>
           <button class="bill-period-btn" data-period="all"   onclick="billingPeriod('all')"   style="padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">All Time</button>
+          <button class="bill-period-btn" data-period="range" onclick="billingPeriod('range')" style="padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;font-size:12px">Custom range</button>
+          <span id="billRange" style="display:none;align-items:center;gap:6px;font-size:12px;color:var(--text2)">From <input type="date" class="rng-from form-input" style="width:auto;padding:5px 8px" onchange="rangeChanged(this)"> to <input type="date" class="rng-to form-input" style="width:auto;padding:5px 8px" onchange="rangeChanged(this)"></span>
         </div>
         <div id="billingSummary"><div class="loading"><div class="spinner"></div>Loading...</div></div>
       </div>
@@ -533,9 +558,24 @@ async function approveBudget(reg) {
 let _reportsCostEntries = null;
 let _reportsPeriod = 'week';
 
+// One custom range shared by the Reports and Billing tabs
+const _RANGE = { from: '', to: '' };
+function ensureRange() {
+  if (!_RANGE.to) { const t = new Date(); _RANGE.to = t.toISOString().substring(0, 10); }
+  if (!_RANGE.from) { _RANGE.from = _RANGE.to.substring(0, 8) + '01'; }
+  document.querySelectorAll('.rng-from').forEach(i => i.value = _RANGE.from);
+  document.querySelectorAll('.rng-to').forEach(i => i.value = _RANGE.to);
+}
+function rangeChanged(el) {
+  if (el.classList.contains('rng-from')) _RANGE.from = el.value; else _RANGE.to = el.value;
+  ensureRange();
+  if (_activeJobsCache && _reportsCostEntries) renderReports();
+  if (_billing) renderBilling();
+}
 function inReportPeriod(dateStr, period) {
   if (!dateStr) return false;
   if (period === 'all') return true;
+  if (period === 'range') return (!_RANGE.from || dateStr >= _RANGE.from) && (!_RANGE.to || dateStr <= _RANGE.to);
   const d = new Date(dateStr + 'T00:00:00');
   if (isNaN(d)) return false;
   const now = new Date(); now.setHours(0,0,0,0);
@@ -564,6 +604,8 @@ async function loadReports() {
 }
 
 function syncReportsPeriodButtons() {
+  const rb = document.getElementById('rptRange');
+  if (rb) { rb.style.display = _reportsPeriod === 'range' ? 'inline-flex' : 'none'; if (_reportsPeriod === 'range') ensureRange(); }
   document.querySelectorAll('.rpt-period-btn').forEach(b => {
     const active = b.dataset.period === _reportsPeriod;
     b.style.background = active ? 'var(--gold)' : '#fff';
@@ -578,30 +620,64 @@ function reportsPeriod(p) {
   renderReports();
 }
 
+// Jobs for the Reports tab. Presets keep the existing rule (job active in the period, all-time
+// actual). A custom range is an "as at" view: jobs with cost entries in the range, actual cost
+// up to the end of the range, and only estimates that already existed by then.
+function reportJobs() {
+  const base = _activeJobsCache || [];
+  if (_reportsPeriod !== 'range') return base.filter(j => inReportPeriod(j.lastActivityDate, _reportsPeriod));
+  const key = r => (r||'').toString().toUpperCase().replace(/\s+/g,'');
+  const touched = new Set(_reportsCostEntries.filter(e => inReportPeriod(e.date, 'range')).map(e => key(e.reg)));
+  return base.filter(j => touched.has(key(j.reg))).map(j => {
+    const actual = Math.round(_reportsCostEntries.filter(e => key(e.reg) === key(j.reg) && (!_RANGE.to || e.date <= _RANGE.to)).reduce((t, e) => t + e.amount, 0) * 100) / 100;
+    const hasEst = j.originalEstimate > 0 && (!_RANGE.to || (j.originalSetAt || '') <= _RANGE.to);
+    return Object.assign({}, j, { actual, originalEstimate: hasEst ? j.originalEstimate : 0, estimate: hasEst ? j.estimate : 0 });
+  });
+}
+
 function renderReports() {
   const el = document.getElementById('reportsContent');
   if (!_activeJobsCache || !_reportsCostEntries) return;
 
-  const jobs = _activeJobsCache.filter(j => inReportPeriod(j.lastActivityDate, _reportsPeriod));
+  const jobs = reportJobs();
   const entries = _reportsCostEntries.filter(e => inReportPeriod(e.date, _reportsPeriod));
 
-  const totalEstimate = jobs.reduce((s,j) => s + (j.estimate||0), 0);
-  const totalActual   = jobs.reduce((s,j) => s + (j.actual||0), 0);
+  // Estimation efficiency: every figure is against the ORIGINAL estimate
+  const withEst = jobs.filter(j => j.originalEstimate > 0);
+  const totalEstimate = withEst.reduce((s,j) => s + j.originalEstimate, 0);
+  const totalActual   = withEst.reduce((s,j) => s + j.actual, 0);
   const totalVariance = Math.round((totalActual - totalEstimate) * 100) / 100;
   const pendingCount  = jobs.filter(j => j.status === 'Pending Approval').length;
+  const pct = j => (j.actual - j.originalEstimate) / j.originalEstimate * 100;
+  const within = withEst.filter(j => j.actual <= j.originalEstimate).length;
+  const near   = withEst.filter(j => j.actual <= j.originalEstimate * (1 + VF_WITHIN_PCT / 100)).length;
+  const avgVar = withEst.length ? withEst.reduce((s,j) => s + pct(j), 0) / withEst.length : null;
+  const accuracy = withEst.length ? Math.max(0, 100 - withEst.reduce((s,j) => s + Math.abs(pct(j)), 0) / withEst.length) : null;
+  const ratio = (n) => withEst.length ? Math.round(n / withEst.length * 100) + '%' : '—';
 
   if (!jobs.length && !entries.length) {
     el.innerHTML = '<div class="empty"><div class="empty-icon">📊</div><p>No cost activity in this period yet</p></div>';
     return;
   }
 
-  const kpiHtml = `<div class="kpi-grid">
+  const kpiHtml = `<div class="section-label" style="margin-top:4px">Estimation efficiency — original estimate vs actual cost</div>
+  <div class="kpi-grid">
     <div class="kpi"><div class="kpi-label">Jobs</div><div class="kpi-value">${jobs.length}</div></div>
-    <div class="kpi"><div class="kpi-label">Total Estimate</div><div class="kpi-value">${totalEstimate.toFixed(0)}</div></div>
-    <div class="kpi"><div class="kpi-label">Total Actual</div><div class="kpi-value">${totalActual.toFixed(0)}</div></div>
+    <div class="kpi"><div class="kpi-label">Estimating accuracy</div><div class="kpi-value">${accuracy===null?'—':accuracy.toFixed(0)+'%'}</div></div>
+    <div class="kpi green"><div class="kpi-label">At or under estimate</div><div class="kpi-value">${ratio(within)}</div></div>
+    <div class="kpi"><div class="kpi-label">Within +${VF_WITHIN_PCT}%</div><div class="kpi-value">${ratio(near)}</div></div>
+    <div class="kpi ${avgVar!==null&&avgVar>0?'red':'green'}"><div class="kpi-label">Average over/under</div><div class="kpi-value">${avgVar===null?'—':(avgVar>0?'+':'')+avgVar.toFixed(1)+'%'}</div></div>
+    <div class="kpi"><div class="kpi-label">Total estimate</div><div class="kpi-value">${totalEstimate.toFixed(0)}</div></div>
+    <div class="kpi"><div class="kpi-label">Total actual</div><div class="kpi-value">${totalActual.toFixed(0)}</div></div>
     <div class="kpi ${totalVariance>0?'red':'green'}"><div class="kpi-label">Variance</div><div class="kpi-value">${totalVariance>0?'+':''}${totalVariance.toFixed(0)}</div></div>
     <div class="kpi ${pendingCount>0?'red':''}"><div class="kpi-label">Pending Approval</div><div class="kpi-value">${pendingCount}</div></div>
-  </div>`;
+  </div>
+  <div style="font-size:11px;color:var(--text3)">${withEst.length} of ${jobs.length} jobs have an estimate and are counted above. Accuracy = 100% minus the average size of the miss, over or under. ${_reportsPeriod==='range' ? 'Custom range: actual cost is counted up to the end date, and only estimates set by then.' : ''}</div>`;
+
+  const over = withEst.filter(j => j.actual > j.originalEstimate).sort((a,b) => pct(b) - pct(a)).slice(0, 5);
+  const overHtml = over.length ? `<div class="section-label">Biggest overruns</div><div class="tbl-wrap"><table>
+    <thead><tr><th>Reg #</th><th>Original estimate</th><th>Actual</th><th>Over by</th><th></th></tr></thead>
+    <tbody>${over.map(j => `<tr><td><strong><a href="#" onclick="vfOpenFromLink('${vfEsc(j.reg)}');return false" style="color:inherit">${vfEsc(j.reg)}</a></strong></td><td>${j.originalEstimate.toFixed(2)}</td><td>${j.actual.toFixed(2)}</td><td>${(j.actual-j.originalEstimate).toFixed(2)}</td><td><span class="pill red">+${pct(j).toFixed(0)}%</span></td></tr>`).join('')}</tbody></table></div>` : '';
 
   const categoryTotals = {};
   entries.forEach(e => { categoryTotals[e.category] = (categoryTotals[e.category]||0) + e.amount; });
@@ -617,21 +693,21 @@ function renderReports() {
     : '';
 
   const tableHtml = jobs.length ? `<div class="section-label">Jobs in this period</div><div class="tbl-wrap"><table>
-    <thead><tr><th>Reg #</th><th>Estimate</th><th>Actual</th><th>Variance</th><th>Status</th></tr></thead>
-    <tbody>${jobs.sort((a,b)=>b.lastActivityDate.localeCompare(a.lastActivityDate)).map(j => {
+    <thead><tr><th>Reg #</th><th>Original estimate</th><th>Actual</th><th>Variance</th><th>Status</th></tr></thead>
+    <tbody>${jobs.slice().sort((a,b)=>(b.lastActivityDate||'').localeCompare(a.lastActivityDate||'')).map(j => {
       const pillClass = j.status === 'Pending Approval' ? 'orange' : (j.status === 'Within Budget' ? 'green' : 'grey');
-      const varSign = j.variance > 0 ? '+' : '';
+      const v = j.originalEstimate ? Math.round((j.actual - j.originalEstimate) * 100) / 100 : null;
       return `<tr>
-        <td><strong>${j.reg}</strong></td>
-        <td>${j.estimate ? j.estimate.toFixed(2) : '—'}</td>
+        <td><strong><a href="#" onclick="vfOpenFromLink('${vfEsc(j.reg)}');return false" style="color:inherit">${vfEsc(j.reg)}</a></strong></td>
+        <td>${j.originalEstimate ? j.originalEstimate.toFixed(2) : '—'}${j.revisions > 0 && j.estimate !== j.originalEstimate ? `<div style="font-size:10px;color:var(--orange)">revised to ${j.estimate.toFixed(2)}</div>` : ''}</td>
         <td>${j.actual.toFixed(2)}</td>
-        <td>${j.estimate ? varSign+j.variance.toFixed(2) : '—'}</td>
+        <td>${v === null ? '—' : (v>0?'+':'')+v.toFixed(2)}</td>
         <td><span class="pill ${pillClass}">${j.status}</span></td>
       </tr>`;
     }).join('')}</tbody>
   </table></div>` : '';
 
-  el.innerHTML = kpiHtml + categoryHtml + tableHtml;
+  el.innerHTML = kpiHtml + overHtml + categoryHtml + tableHtml;
 }
 
 // ── COST ENTRY / SET ESTIMATE ────────────────────────────────────────────
@@ -749,6 +825,8 @@ async function loadBilling() {
 }
 
 function syncBillingButtons() {
+  const bb = document.getElementById('billRange');
+  if (bb) { bb.style.display = _billingPeriod === 'range' ? 'inline-flex' : 'none'; if (_billingPeriod === 'range') ensureRange(); }
   document.querySelectorAll('.bill-period-btn').forEach(b => {
     const active = b.dataset.period === _billingPeriod;
     b.style.background = active ? 'var(--gold)' : '#fff';
@@ -907,9 +985,117 @@ async function submitPayment() {
   } catch(e) { statusEl.className='form-status err'; statusEl.textContent = 'Connection error — check the Apps Script 1 URL'; }
 }
 
+// ── VEHICLE FINANCE CARD (shared by the Finance page and the management dashboard) ──
+// Takes the dated rows for one vehicle and an optional "as at" day (yyyy-MM-dd), and
+// shows the position on that day: estimate (the ORIGINAL one) vs actual cost, then
+// invoice vs receipts and profit. Pure display — nothing here writes anything.
+const VF_WITHIN_PCT = 10; // "close enough" band for estimating accuracy, in %
+function vfEsc(v) { return (v == null ? '' : String(v)).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function vfMoney(v) { const n = Math.round((v || 0) * 100) / 100; return (n < 0 ? '-' : '') + Math.abs(n).toFixed(2); }
+function vfCalc(d, asAt) {
+  const upTo = x => !asAt || (x || '') <= asAt;
+  const costs = (d.costs || []).filter(c => upTo(c.date));
+  const payments = (d.payments || []).filter(p => upTo(p.date));
+  const cost = Math.round(costs.reduce((t, c) => t + c.amount, 0) * 100) / 100;
+  const byCat = {}; costs.forEach(c => { byCat[c.category] = (byCat[c.category] || 0) + c.amount; });
+  const est = d.estimate && upTo((d.estimate.originalAt || '').substring(0, 10)) ? d.estimate : null;
+  const original = est ? est.original : 0;
+  const revised = est && est.revisions > 0 && est.current !== est.original && upTo((est.setAt || '').substring(0, 10)) ? est.current : null;
+  const variance = original > 0 ? Math.round((cost - original) * 100) / 100 : null;
+  const variancePct = original > 0 ? Math.round((cost - original) / original * 1000) / 10 : null;
+  const inv = d.invoice && upTo((d.invoice.at || '').substring(0, 10)) ? d.invoice : null;
+  const paid = Math.round(payments.reduce((t, p) => t + p.amount, 0) * 100) / 100;
+  const rework = asAt ? 0 : (d.reworkCharged || 0);   // rework charges carry no date, so they join only the all-time view
+  const revenue = Math.round(((inv ? inv.amount : 0) + rework) * 100) / 100;
+  const balance = inv ? Math.round((inv.amount - paid) * 100) / 100 : null;
+  const profit = Math.round((revenue - cost) * 100) / 100;
+  const margin = revenue > 0 ? Math.round(profit / revenue * 100) : null;
+  return { costs, payments, cost, byCat, est, original, revised, variance, variancePct, inv, paid, rework, revenue, balance, profit, margin };
+}
+function vfCardHtml(d, asAt) {
+  if (!d) return '<div class="empty"><p>No vehicle selected</p></div>';
+  const c = vfCalc(d, asAt);
+  const kpi = (label, val, cls) => `<div class="kpi ${cls || ''}"><div class="kpi-label">${label}</div><div class="kpi-value" style="font-size:20px">${val}</div></div>`;
+  let effPill = '<span class="pill grey">No estimate set</span>', effText = '';
+  if (c.variancePct !== null) {
+    if (c.cost <= c.original) { effPill = '<span class="pill green">Within estimate</span>'; effText = c.variancePct === 0 ? 'Exactly on estimate' : `${Math.abs(c.variancePct)}% under the original estimate`; }
+    else if (c.variancePct <= VF_WITHIN_PCT) { effPill = '<span class="pill orange">Slightly over</span>'; effText = `${c.variancePct}% over the original estimate`; }
+    else { effPill = '<span class="pill red">Over estimate</span>'; effText = `${c.variancePct}% over the original estimate`; }
+  }
+  let invPill = '<span class="pill grey">Not invoiced</span>';
+  if (c.inv) {
+    if (c.balance <= 0.004) invPill = c.balance < -0.004 ? '<span class="pill orange">Overpaid</span>' : '<span class="pill green">Paid in full</span>';
+    else if (c.paid > 0) invPill = '<span class="pill orange">Part paid</span>';
+    else invPill = '<span class="pill red">Unpaid</span>';
+  }
+  const cats = Object.keys(c.byCat).sort((a, b) => c.byCat[b] - c.byCat[a]);
+  const catHtml = cats.length ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 4px">${cats.map(k => `<span class="pill grey">${vfEsc(k)}: ${vfMoney(c.byCat[k])}</span>`).join('')}</div>` : '';
+  const sub = (t) => `<div style="font-size:11px;color:var(--text3);margin-top:4px">${t}</div>`;
+  return `
+    <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:6px">
+      <div style="font-size:20px;font-weight:600">${vfEsc(d.reg)}</div>
+      <div style="color:var(--text2);font-size:13px">${vfEsc(d.ownerName || '')}${d.stage ? ' · ' + vfEsc(d.stage) : ''}${d.collected ? ' · collected' : ''}</div>
+      ${asAt ? `<span class="pill orange">As at ${vfEsc(asAt)}</span>` : ''}
+    </div>
+    ${!d.found ? '<div class="empty"><p>No finance records for this vehicle yet</p></div>' : ''}
+    <div class="section-label">Procurement — estimate vs actual cost ${effPill}</div>
+    <div class="kpi-grid">
+      ${kpi('Original estimate', c.est ? vfMoney(c.original) : '—')}
+      ${kpi('Actual cost', vfMoney(c.cost))}
+      ${kpi('Variance', c.variance === null ? '—' : (c.variance > 0 ? '+' : '') + vfMoney(c.variance), c.variance === null ? '' : (c.variance > 0 ? 'red' : 'green'))}
+      ${kpi('Variance %', c.variancePct === null ? '—' : (c.variancePct > 0 ? '+' : '') + c.variancePct + '%', c.variancePct === null ? '' : (c.variancePct > 0 ? 'red' : 'green'))}
+    </div>
+    ${effText ? sub(effText) : ''}
+    ${c.est ? sub(`Original estimate recorded ${vfEsc((c.est.originalAt || '').substring(0, 10) || '—')} · last set by ${vfEsc(d.estimate.setBy || '—')}${c.revised !== null ? ` · revised to ${vfMoney(c.revised)} (${d.estimate.revisions} revision${d.estimate.revisions > 1 ? 's' : ''})` : ''}${c.est.approvedCeiling > 0 ? ` · overrun approved up to ${vfMoney(c.est.approvedCeiling)} by ${vfEsc(c.est.approvedBy || '—')}` : ''}`) : (d.estimate ? sub('The estimate had not been set on this date.') : '')}
+    ${catHtml}
+    ${c.costs.length ? `<div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Category</th><th>Description</th><th>Amount</th><th>By</th></tr></thead><tbody>${c.costs.map(x => `<tr><td>${vfEsc(x.date)}</td><td>${vfEsc(x.category)}</td><td>${vfEsc(x.description || '—')}</td><td>${vfMoney(x.amount)}</td><td>${vfEsc(x.by || '—')}</td></tr>`).join('')}</tbody></table></div>` : '<div style="font-size:12px;color:var(--text3);margin:6px 0">No cost entries' + (asAt ? ' up to this date' : '') + '.</div>'}
+    <div class="section-label">Accounts — invoice vs receipts ${invPill}</div>
+    <div class="kpi-grid">
+      ${kpi('Invoiced', c.inv ? vfMoney(c.inv.amount) : '—')}
+      ${kpi('Received', vfMoney(c.paid))}
+      ${kpi('Balance', c.balance === null ? '—' : vfMoney(c.balance), c.balance !== null && c.balance > 0.004 ? 'red' : '')}
+      ${kpi('Profit', (c.profit > 0 ? '+' : '') + vfMoney(c.profit), c.profit < 0 ? 'red' : (c.revenue > 0 ? 'green' : ''))}
+      ${kpi('Margin', c.margin === null ? '—' : c.margin + '%', c.margin !== null && c.margin < 0 ? 'red' : '')}
+    </div>
+    ${c.inv ? sub(`Invoice${c.inv.ref ? ' ' + vfEsc(c.inv.ref) : ''} recorded by ${vfEsc(c.inv.by || '—')} on ${vfEsc((c.inv.at || '').substring(0, 10))}${c.inv.previous != null ? ` · amount was changed from ${vfMoney(c.inv.previous)}` : ''}${c.rework ? ` · plus ${vfMoney(c.rework)} charged for rework` : ''}`) : sub('No invoice recorded' + (asAt ? ' by this date' : '') + '.')}
+    ${c.payments.length ? `<div class="tbl-wrap"><table><thead><tr><th>Date</th><th>Amount</th><th>Method</th><th>Reference</th><th>Received by</th></tr></thead><tbody>${c.payments.map(x => `<tr><td>${vfEsc(x.date)}</td><td>${vfMoney(x.amount)}</td><td>${vfEsc(x.method || '—')}</td><td>${vfEsc(x.reference || '—')}</td><td>${vfEsc(x.by || '—')}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${sub('Profit = invoiced (plus rework charged) minus all cost entries up to the date shown. Cost is compared with the original estimate, not later revisions.')}`;
+}
+
+// ── VEHICLE FINANCE TAB ──────────────────────────────────────────────────
+let _vf = null, _vfTimer = null;
+function vfCreds() { return `&name=${encodeURIComponent(FINANCE_PERSON.name)}&pin=${FINANCE_PERSON.pin}`; }
+function vfSuggestSoon() { clearTimeout(_vfTimer); _vfTimer = setTimeout(vfSuggest, 250); }
+async function vfSuggest() {
+  const q = document.getElementById('vfQuery').value.trim(), box = document.getElementById('vfSuggest');
+  if (q.length < 2 || !FINANCE_PERSON) { box.style.display = 'none'; return; }
+  try {
+    const res = await fetch(`${DASH_URL}?action=finance_vehicle_search&q=${encodeURIComponent(q)}${vfCreds()}`);
+    const j = await res.json();
+    if (!j.ok || !j.data.length) { box.innerHTML = '<div style="padding:10px;font-size:12px;color:var(--text3)">No match</div>'; box.style.display = 'block'; return; }
+    box.innerHTML = j.data.map(x => `<div style="padding:9px 12px;cursor:pointer;border-bottom:1px solid var(--border);font-size:13px" onclick="vfOpen('${vfEsc(x.reg)}')"><strong>${vfEsc(x.reg)}</strong> <span style="color:var(--text2)">${vfEsc(x.ownerName||'')}</span></div>`).join('');
+    box.style.display = 'block';
+  } catch (e) { box.style.display = 'none'; }
+}
+function vfGo() { const q = document.getElementById('vfQuery').value.trim(); if (q) vfOpen(q); }
+function vfOpenFromLink(reg) { sw('vehicle'); document.getElementById('vfQuery').value = reg; vfOpen(reg); }
+async function vfOpen(reg) {
+  document.getElementById('vfSuggest').style.display = 'none';
+  document.getElementById('vfQuery').value = reg;
+  const el = document.getElementById('vfResult');
+  el.innerHTML = '<div class="loading"><div class="spinner"></div>Loading...</div>';
+  try {
+    const res = await fetch(`${DASH_URL}?action=finance_vehicle&reg=${encodeURIComponent(reg)}${vfCreds()}`);
+    const j = await res.json();
+    if (!j.ok) { el.innerHTML = `<div class="empty"><p>${vfEsc(j.error || 'Could not load this vehicle')}</p></div>`; return; }
+    _vf = j.data; vfRender();
+  } catch (e) { el.innerHTML = `<div class="empty"><p>Error: ${vfEsc(e.message)}</p></div>`; }
+}
+function vfRender() { if (_vf) document.getElementById('vfResult').innerHTML = vfCardHtml(_vf, document.getElementById('vfAsAt').value); }
+
 // ── NAV ──────────────────────────────────────────────────────────────────
 function sw(tab) {
-  const tabs=['active','costentry','approvals','reports','billing'];
+  const tabs=['active','vehicle','costentry','approvals','reports','billing'];
   document.querySelectorAll('.nav-tab').forEach((el,i)=>el.classList.toggle('active',tabs[i]===tab));
   document.querySelectorAll('.panel').forEach(el=>el.classList.toggle('active',el.id==='panel-'+tab));
   if (tab === 'active' && FINANCE_PERSON) loadActiveJobs();

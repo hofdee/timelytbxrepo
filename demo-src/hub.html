@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Training Demo — Vehicle Journey Manager</title>
+<style>
+  :root{--bg:#f1f3f4;--card:#fff;--text:#202124;--text2:#5f6368;--line:#dadce0;--blue:#1a73e8;--navy:#1a3c5e;--amber:#f9ab00;--green:#188038;--red:#d93025}
+  @media (prefers-color-scheme:dark){:root{--bg:#17191c;--card:#202328;--text:#e8eaed;--text2:#9aa0a6;--line:#3c4043;--blue:#8ab4f8;--navy:#0f2438}}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  header{background:var(--navy);color:#fff;padding:26px 16px 30px}
+  .wrap{max-width:920px;margin:0 auto;padding:0 16px} header .wrap{padding:0}
+  h1{margin:0 0 6px;font-size:26px} header p{margin:0;opacity:.85;max-width:640px}
+  .badge{display:inline-block;background:var(--amber);color:#202124;border-radius:5px;padding:2px 9px;font-size:12px;font-weight:700;letter-spacing:.04em;margin-bottom:10px}
+  main{padding:22px 0 60px}
+  h2{font-size:17px;margin:30px 0 10px}
+  .note{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--amber);border-radius:10px;padding:12px 14px;color:var(--text2);font-size:14px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}
+  a.tile{display:block;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;text-decoration:none;color:inherit;transition:border-color .15s,box-shadow .15s}
+  a.tile:hover{border-color:var(--blue);box-shadow:0 2px 10px rgba(0,0,0,.12)}
+  a.tile b{display:block;font-size:16px;margin-bottom:2px} a.tile span{color:var(--text2);font-size:13.5px} a.tile em{display:block;margin-top:8px;font-style:normal;font-size:12.5px;color:var(--blue)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 18px 14px;margin-bottom:12px}
+  .card h3{font-size:15.5px;margin:14px 0 4px} .card ol{margin:6px 0 0;padding-left:20px} .card li{margin:5px 0}
+  code,kbd{background:rgba(127,127,127,.16);border-radius:4px;padding:1px 6px;font-size:13px}
+  table{width:100%;border-collapse:collapse;font-size:13.5px;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line)} th{color:var(--text2);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+  tr:last-child td{border-bottom:0}
+  .pin{white-space:nowrap}
+  button.reset{background:transparent;border:1px solid var(--red);color:var(--red);border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer}
+  footer{color:var(--text2);font-size:13px;margin-top:26px}
+</style>
+</head>
+<body>
+<script>window.__TTW_DEMO_HUB = true;</script>
+<header><div class="wrap">
+  <span class="badge">TRAINING DEMO</span>
+  <h1>Vehicle Journey Manager</h1>
+  <p>A practice garage for learning the system. Everything here is sample data — click, sign off, break things. Nothing touches a real garage, and you can reset it at any time.</p>
+</div></header>
+<main><div class="wrap">
+
+  <div class="note"><b>How it works.</b> This is the real system running on practice data, so every screen behaves exactly as it will on the job. What you do is kept in <i>this browser only</i> — other people's practice sessions are separate from yours. The grey bar at the bottom of every screen shows the practice PINs and a Reset button.</div>
+
+  <h2>Open a screen</h2>
+  <div class="grid">
+    <a class="tile" href="form.html?role=reception&box=reception"><b>Reception desk</b><span>Receive vehicles, get the Customer Service and Security sign-offs, send them to the workshop.</span><em>Open in its own practice device →</em></a>
+    <a class="tile" href="form.html?role=workshop&box=workshop"><b>Workshop foreman</b><span>Daily form: accept vehicles, move them through the stages, sign off, hold, rework, collect.</span><em>Open in its own practice device →</em></a>
+    <a class="tile" href="dashboard.html"><b>Management dashboard</b><span>Live pipeline, trends, rework, follow-ups, custodian performance, vehicle search with finance.</span><em>PIN <b class="pin" style="display:inline">1234</b></em></a>
+    <a class="tile" href="finance.html"><b>Finance</b><span>Estimates, costs, approvals, invoices, payments, profit per vehicle.</span><em>PIN <b class="pin" style="display:inline">5678</b>, then your name</em></a>
+    <a class="tile" href="hr.html"><b>HR attendance</b><span>Who was in, who was absent, availability over time.</span><em>PIN <b class="pin" style="display:inline">9012</b></em></a>
+  </div>
+  <p style="color:var(--text2);font-size:13.5px;margin-top:10px">Tip: the Reception desk and the Workshop foreman open as two separate practice devices, so you can keep both open in two tabs and watch a vehicle travel from one to the other.</p>
+
+  <h2>What is already in the practice garage</h2>
+  <table>
+    <tr><th>Vehicle</th><th>Where it is</th><th>Try this</th></tr>
+    <tr><td>DEM 3001, DEM 3002</td><td>Waiting at reception</td><td>On the Workshop screen, tap <b>Accept</b></td></tr>
+    <tr><td>DEM 2001</td><td>Preparation &amp; Painting, over budget</td><td>As Finance, find it on the <b>Approvals</b> tab; the Director (PIN 4680) approves it</td></tr>
+    <tr><td>DEM 2031</td><td>Mechanics, on hold for spares</td><td>Resolve the hold, then continue</td></tr>
+    <tr><td>DEM 1073</td><td>Rework, back for a rattle at the rear bumper</td><td>Look at its history and the rework log on the dashboard</td></tr>
+    <tr><td>DEM 1034</td><td>Finished, part paid</td><td>Finance → <b>Vehicle Finance</b>: search it, then pick an "as at" date</td></tr>
+    <tr><td>Others (DEM 1021 – DEM 2055)</td><td>Every stage, and two weeks of history</td><td>Browse the dashboard tabs and reports</td></tr>
+  </table>
+
+  <h2>Practice walkthroughs</h2>
+  <div class="card">
+    <h3>1. Reception — receive a vehicle (about 5 minutes)</h3>
+    <ol>
+      <li>Open <b>Reception desk</b>. Add a vehicle with its registration, owner name, phone number and job type.</li>
+      <li>Get the two sign-offs: Customer Service (<code>3333</code>) and Security Officer (<code>4444</code>). Pick your name, enter your PIN.</li>
+      <li>Tap <b>Send to workshop</b>. The vehicle moves to the <i>Sent to workshop</i> list.</li>
+      <li>Open <b>Workshop foreman</b> in another tab. The vehicle is under <i>Incoming from reception</i> — tap <b>Accept</b>.</li>
+    </ol>
+    <h3>2. Foreman — run the day (about 10 minutes)</h3>
+    <ol>
+      <li>Set the date and staff compliment, and tick who is on duty.</li>
+      <li>Open a vehicle card. Choose the custodian (the chargehand responsible) and set the stage estimate.</li>
+      <li>Sign off the stage: each role picks their name and enters their PIN. Workshop Foreman <code>1111</code>, Quality Controller <code>2222</code>, and the chargehand for that section (for example Panel Beating <code>6666</code>, Preparation &amp; Painting <code>7777</code>).</li>
+      <li>When all sign-offs are in, move the vehicle to the next stage. Try <b>Place on hold</b> (awaiting spares) and resolve it again.</li>
+      <li>On a finished vehicle, tap <b>Mark as collected by owner</b>. Try a rework: add a vehicle as a rework, tick the sections that need to be redone.</li>
+      <li>Press <b>Sync</b>, then look at the Management dashboard — your changes are there.</li>
+    </ol>
+    <h3>3. Finance — estimate, cost, invoice, profit (about 10 minutes)</h3>
+    <ol>
+      <li>Open <b>Finance</b>, enter <code>5678</code>, then choose <b>Finance Manager</b> with PIN <code>1357</code>.</li>
+      <li>On the <b>Cost Entry</b> tab, <b>set an estimate</b> for a vehicle, then <b>log cost entries</b> (parts, labour, sublet, sundries). Push the total more than 10% over the estimate and further costs are blocked until a Director approves.</li>
+      <li>Tap <b>Switch</b> and sign in as <b>Director</b> (<code>4680</code>), then approve it on the <b>Approvals</b> tab.</li>
+      <li>As <b>Accountant</b> (<code>2468</code>) record an invoice and then a part payment on the <b>Billing</b> tab.</li>
+      <li>Open <b>Vehicle Finance</b>: search a registration or owner, read the estimate against actual and the invoice against receipts, then set an <b>As at</b> date to see an earlier day.</li>
+      <li>Open <b>Reports</b> for the estimating accuracy figures. Choose <b>Custom range</b> to look at any period.</li>
+    </ol>
+    <h3>4. Management and HR — read the picture</h3>
+    <ol>
+      <li>Dashboard (PIN <code>1234</code>): <b>Live Pipeline</b> shows every vehicle and its stage; <b>Vehicle Search</b> shows one vehicle's history and finance together.</li>
+      <li>HR page (PIN <code>9012</code>): attendance by person, with CSV export.</li>
+    </ol>
+  </div>
+
+  <h2>Start again</h2>
+  <p style="color:var(--text2);margin-top:0">Resetting erases your practice changes in this browser and rebuilds the sample garage, dated from today.</p>
+  <button class="reset" id="reset">Reset the demo</button>
+
+  <footer>Practice PINs are public on purpose — they only work inside this demo.</footer>
+</div></main>
+<script>
+document.getElementById('reset').onclick = function () {
+  if (!confirm('Reset the demo? Your practice changes in this browser are erased and the sample garage is rebuilt.')) return;
+  try { Object.keys(localStorage).filter(function (k) { return k.indexOf('ttwdemo.') === 0; }).forEach(function (k) { localStorage.removeItem(k); }); sessionStorage.removeItem('ttwdemo.box'); } catch (e) {}
+  this.textContent = 'Reset ✓'; setTimeout(function () { location.reload(); }, 600);
+};
+</script>
+</body>
+</html>

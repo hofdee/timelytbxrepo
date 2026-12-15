@@ -2,6 +2,23 @@
   "outputDirectory": "web",
   "cleanUrls": false,
   "headers": [
-    { "source": "/(.*)\\.html", "headers": [ { "key": "Cache-Control", "value": "no-cache, must-revalidate" } ] }
+    {
+      "source": "/(.*)\\.html",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/demo/(.*)\\.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, must-revalidate"
+        }
+      ]
+    }
   ]
 }

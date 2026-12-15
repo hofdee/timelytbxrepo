@@ -809,11 +809,25 @@ function getPipelineData(ss) {
     .forEach(r => {
       const reg = r[2];
       if (!reg) return;
+      // Sheet rows are oldest-first and every sync re-writes a whole day, so the vehicle's CURRENT
+      // state (stage, hold, custodian…) comes from its newest day. Sign-off rows are skipped for this:
+      // they name the stage that was just signed off, not the one the car is in now.
+      const rowDay = r[1] instanceof Date ? fmtDate(r[1]) : (r[1]||'').toString().substring(0,10);
+      const isSignoffRow = (r[9]||'').toString() === 'Sign-off recorded';
+      const known = vehicles[reg];
+      if (known && !isSignoffRow && rowDay >= (known._stateDay || '')) {
+        known._stateDay = rowDay;
+        known.ownerName = r[3]; known.ownerPhone = r[4]; known.jobType = r[5]; known.isRework = r[6]==='Yes';
+        known.currentStage = r[7]; if (r[8] && r[8] !== 'Stage Label') known.stageLabel = r[8]; else known.stageLabel = STAGE_LABELS[r[7]] || r[7];
+        known.custodian = r[18]; known.estimate = r[19];
+        known.onHold = r[15]==='Yes'; known.holdEstimate = r[16]; known.holdSupplier = r[17];
+        known._collected = /collected/i.test((r[9]||'').toString());
+      }
       if (!vehicles[reg]) {
         vehicles[reg] = {
           reg: r[2], ownerName: r[3], ownerPhone: r[4],
           jobType: r[5], isRework: r[6]==='Yes',
-          currentStage: r[7], stageLabel: r[8],
+          currentStage: r[7], stageLabel: r[8], _stateDay: isSignoffRow ? '' : rowDay, _collected: /collected/i.test((r[9]||'').toString()),
           custodian: r[18], estimate: r[19],
           onHold: r[15]==='Yes', holdEstimate: r[16], holdSupplier: r[17],
           lastEvent: r[9],
@@ -825,26 +839,19 @@ function getPipelineData(ss) {
       // Accumulate events and signoffs
       if (r[9]) vehicles[reg].events.push({ event:r[9], time:r[10], day:r[11] });
       if (r[12]) vehicles[reg].signoffs.push({ role:r[12], name:r[13], time:r[14] });
-      // Keep most recent stage
-      if (r[7]) vehicles[reg].currentStage = r[7];
-      // Use friendly stage label or map from ID
-      if (r[8] && r[8] !== 'Stage Label') {
-        vehicles[reg].stageLabel = r[8];
-      } else if (r[7]) {
-        vehicles[reg].stageLabel = STAGE_LABELS[r[7]] || r[7];
-      }
       const evtTime = r[10] instanceof Date
         ? Utilities.formatDate(r[10], Session.getScriptTimeZone(), 'HH:mm')
         : (r[10]||'').toString().substring(0,5);
       const evtDay = r[11] instanceof Date ? fmtDate(r[11]) : (r[11]||'').toString().substring(0,10);
-      if (evtTime >= (vehicles[reg].lastEventTime||'')) {
+      if ((evtDay + ' ' + evtTime) >= ((vehicles[reg].lastEventDay||'') + ' ' + (vehicles[reg].lastEventTime||''))) {
         vehicles[reg].lastEvent     = r[9];
         vehicles[reg].lastEventTime = evtTime;
         vehicles[reg].lastEventDay  = evtDay;
       }
     });
 
-  return Object.values(vehicles);
+  // The pipeline is "in the workshop now": cars already collected by their owner drop out
+  return Object.values(vehicles).filter(v => !v._collected).map(v => { delete v._collected; delete v._stateDay; return v; });
 }
 
 function getTrendsData(ss) {

@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Backlog Import &amp; Backup</title>
+<link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600&family=Roboto:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --blue:#1a73e8;--dark:#1A3C5E;--green:#1e8e3e;--red:#d93025;--amber:#b06000;
+  --text:#202124;--text2:#5f6368;--text3:#80868b;--border:#dadce0;--bg:#f1f3f4;--white:#fff;
+  --okbg:#e6f4ea;--errbg:#fce8e6;--warnbg:#fef7e0;--infobg:#e8f0fe;
+  --shadow:0 1px 3px rgba(60,64,67,.3),0 2px 6px rgba(60,64,67,.15);--r:10px;
+}
+@media (prefers-color-scheme: dark){
+  :root{--text:#e8eaed;--text2:#bdc1c6;--text3:#9aa0a6;--border:#3c4043;--bg:#17191c;--white:#25282c;
+    --okbg:#1b3a27;--errbg:#4a1f1b;--warnbg:#44361a;--infobg:#1c2d4a;--blue:#8ab4f8;--green:#81c995;--red:#f28b82;--amber:#fdd663;
+    --shadow:0 1px 3px rgba(0,0,0,.6)}
+}
+body{font-family:'Roboto',sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+.topbar{background:var(--dark);padding:0 24px;height:60px;display:flex;align-items:center;gap:12px;color:#fff}
+.tb-title{font-family:'Google Sans',sans-serif;font-size:17px;font-weight:500}
+.tb-sub{font-size:11px;color:rgba(255,255,255,.65)}
+.content{max-width:940px;margin:0 auto;padding:20px 16px 60px}
+.card{background:var(--white);border-radius:var(--r);box-shadow:var(--shadow);padding:20px;margin-bottom:16px}
+.card h2{font-family:'Google Sans',sans-serif;font-size:15px;font-weight:500;margin-bottom:4px}
+.card p.sub{font-size:13px;color:var(--text2);margin-bottom:14px;line-height:1.5}
+label{display:block;font-size:12px;color:var(--text2);margin:10px 0 4px}
+input[type=text],input[type=password],input[type=url]{width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:14px;background:var(--white);color:var(--text)}
+.row{display:flex;gap:12px;flex-wrap:wrap}.row>*{flex:1;min-width:220px}
+button,.btn{font-family:'Google Sans',sans-serif;font-size:14px;font-weight:500;padding:10px 18px;border-radius:8px;border:1px solid var(--border);background:var(--white);color:var(--text);cursor:pointer;text-decoration:none;display:inline-block}
+button.primary{background:var(--blue);color:#fff;border-color:var(--blue)}
+@media (prefers-color-scheme: dark){button.primary{color:#17191c}}
+button:disabled{opacity:.45;cursor:not-allowed}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;align-items:center}
+.drop{border:2px dashed var(--border);border-radius:10px;padding:22px;text-align:center;color:var(--text2);font-size:14px;cursor:pointer}
+.drop.has{border-style:solid;color:var(--text)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
+.stat{border-radius:8px;padding:10px 12px;background:var(--infobg)}
+.stat b{display:block;font-size:20px;font-family:'Google Sans',sans-serif}
+.stat span{font-size:12px;color:var(--text2)}
+.stat.err{background:var(--errbg)}.stat.ok{background:var(--okbg)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--border);vertical-align:top}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--text2)}
+.tag{display:inline-block;font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px}
+.tag.error{background:var(--errbg);color:var(--red)}.tag.warn{background:var(--warnbg);color:var(--amber)}.tag.info{background:var(--infobg);color:var(--blue)}
+.msg{font-size:13px;padding:10px 12px;border-radius:8px;margin-top:12px;line-height:1.5}
+.msg.ok{background:var(--okbg)}.msg.err{background:var(--errbg)}.msg.info{background:var(--infobg)}
+.check{display:flex;gap:8px;align-items:flex-start;font-size:13px;margin-top:12px;color:var(--text)}
+.check input{margin-top:3px}
+.scroll{max-height:340px;overflow:auto;border:1px solid var(--border);border-radius:8px}
+.prog{height:8px;background:var(--border);border-radius:4px;overflow:hidden;margin-top:12px}
+.prog>div{height:100%;width:0;background:var(--blue);transition:width .25s}
+small{color:var(--text3)}
+a{color:var(--blue)}
+</style>
+</head>
+<body>
+<div class="topbar"><div><div class="tb-title">Backlog Import &amp; Backup</div><div class="tb-sub" id="wsName">Management PIN required</div></div></div>
+<div class="content">
+
+<div class="card">
+  <h2>1. Connect</h2>
+  <p class="sub">Uses the same links as the other pages on this device. The PIN is the management dashboard PIN.</p>
+  <div class="row">
+    <div><label>Write script link (daily form link)</label><input type="url" id="writeUrl" placeholder="https://script.google.com/macros/s/…/exec"></div>
+    <div><label>Dashboard (read) script link</label><input type="url" id="readUrl" placeholder="https://script.google.com/macros/s/…/exec"></div>
+  </div>
+  <label>Management PIN</label>
+  <input type="password" id="pin" autocomplete="off" inputmode="numeric" style="max-width:220px">
+</div>
+
+<div class="card">
+  <h2>2. Choose the filled-in template</h2>
+  <p class="sub">Use the <b>Vehicle Backlog Template</b> (<a href="templates/Vehicle_Backlog_Template.xlsx" download>download a blank copy</a>). Nothing is written until you press Import in step 4.</p>
+  <div class="drop" id="drop" onclick="document.getElementById('file').click()">Tap to choose the .xlsx file</div>
+  <input type="file" id="file" accept=".xlsx,.xlsm" style="display:none">
+  <div class="msg info" id="fileInfo" style="display:none"></div>
+  <div class="actions"><button class="primary" id="btnCheck" disabled>Check the file</button></div>
+</div>
+
+<div class="card" id="resultCard" style="display:none">
+  <h2>3. What the system found</h2>
+  <p class="sub">Rows with a red <span class="tag error">error</span> are left out until you fix them in the Excel file; everything else can be imported. A second run of the same file never adds anything twice.</p>
+  <div class="stats" id="stats"></div>
+  <label class="check"><input type="checkbox" id="chkErr"> Show only errors</label>
+  <div class="scroll" style="margin-top:10px"><table><thead><tr><th>Sheet</th><th>Row</th><th></th><th>What to fix</th></tr></thead><tbody id="issues"></tbody></table></div>
+  <div class="msg info" id="noIssues" style="display:none">No problems found.</div>
+</div>
+
+<div class="card" id="importCard" style="display:none">
+  <h2>4. Import</h2>
+  <p class="sub">Make a copy of the Google Sheet first (or rely on last night's backup below). Cars still in the workshop appear on the live pipeline and on the foreman form's &ldquo;check the server&rdquo; list.</p>
+  <label class="check"><input type="checkbox" id="chkOver"> Also update cars, estimates and invoices that are already in the system (otherwise they are skipped)</label>
+  <div class="actions"><button class="primary" id="btnImport" disabled>Import now</button></div>
+  <div class="prog" id="prog" style="display:none"><div id="bar"></div></div>
+  <div class="msg" id="doneMsg" style="display:none"></div>
+</div>
+
+<div class="card">
+  <h2>Backup &amp; export</h2>
+  <p class="sub">The system saves a dated copy of the whole Google Sheet in Drive every night and emails it as an Excel file. Use these buttons for an extra copy now, or to download the data in the template layout (it can be imported again).</p>
+  <div class="actions">
+    <button id="btnBackup">Back up now</button>
+    <button id="btnExport">Download export (Excel)</button>
+    <button id="btnLast">Show last backup</button>
+  </div>
+  <div class="msg info" id="bkMsg" style="display:none"></div>
+</div>
+
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const store = { get(k){ try { return localStorage.getItem(k) || ''; } catch(e){ return ''; } }, set(k,v){ try { localStorage.setItem(k,v); } catch(e){} } };
+$('writeUrl').value = store.get('ttw_sheetUrl');
+$('readUrl').value  = store.get('ttw_dashUrl');
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// Column layout of the template (same order as the system tabs)
+const V_COLS = ['reg','owner','phone','visits','reworks','firstSeen','lastSeen','jobType','stage','job','collected','collectedAt',
+  'received','curStage','custodian','estHours','onHold','holdWhy','rework','complaint','sections','billing','charged','notes'];
+const SHEETS = [
+  { name:'Vehicles',     key:'vehicles',  cols:V_COLS },
+  { name:'Estimates',    key:'estimates', cols:['reg','amount','setBy','setAt'] },
+  { name:'Cost Entries', key:'costs',     cols:['reg','category','description','amount','by','role','date','time'] },
+  { name:'Invoices',     key:'invoices',  cols:['reg','amount','ref','setBy','setAt'] },
+  { name:'Payments',     key:'payments',  cols:['reg','amount','method','reference','by','role','date','time'] }
+];
+const EXPORT_HEADERS = {
+  vehicles:['Reg #','Owner Name','Owner Phone','Total Visits','Rework Count','First Seen (yyyy-mm-dd)','Last Seen (yyyy-mm-dd)','Last Job Type','Last Stage Reached','Last Job Description','Collected (Yes / No)','Collected At (date, optional time)'],
+  estimates:['Reg #','Estimate Vehicle Cost','Set By','Set At (yyyy-mm-dd hh:mm)'],
+  costs:['Reg #','Category','Description','Amount','Entered By','Role','Date (yyyy-mm-dd)','Time (hh:mm)'],
+  invoices:['Reg #','Invoice Amount (total for the job)','Invoice Ref','Set By','Set At (yyyy-mm-dd hh:mm)'],
+  payments:['Reg #','Amount','Method','Reference','Received By','Role','Date (yyyy-mm-dd)','Time (hh:mm)']
+};
+const EXPORT_NAMES = { vehicles:'Vehicles', estimates:'Estimates', costs:'Cost Entries', invoices:'Invoices', payments:'Payments' };
+
+let parsed = null;      // {vehicles:[...], ...}
+let preview = null;     // server answer
+let busy = false;
+
+function cellText(v){
+  if (v == null) return '';
+  if (v instanceof Date) {
+    const d = new Date(Math.round(v.getTime()/60000)*60000);
+    const p = n => (n<10?'0':'')+n;
+    const day = d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate());
+    return (d.getHours()||d.getMinutes()) ? day+' '+p(d.getHours())+':'+p(d.getMinutes()) : day;
+  }
+  return String(v).trim();
+}
+
+async function readFile(file){
+  const buf = await file.arrayBuffer();
+  const wb = XLSX.read(buf, { type:'array', cellDates:true });
+  const out = {}, notes = [];
+  let total = 0;
+  SHEETS.forEach(sh => {
+    out[sh.key] = [];
+    const ws = wb.Sheets[sh.name];
+    if (!ws) { notes.push('No "' + sh.name + '" sheet found.'); return; }
+    const rows = XLSX.utils.sheet_to_json(ws, { header:1, raw:true, defval:'', blankrows:false });
+    rows.forEach((r, i) => {
+      const rowNo = i + 1;
+      if (rowNo === 1) return;                       // header
+      const rec = { row: rowNo };
+      sh.cols.forEach((c, j) => { rec[c] = cellText(r[j]); });
+      if (!sh.cols.some(c => rec[c])) return;        // empty row
+      if (rowNo === 2 && rec.reg.toUpperCase() === 'ABC 1234') { notes.push(sh.name + ': the grey example row (ABC 1234) was ignored.'); return; }
+      out[sh.key].push(rec); total++;
+    });
+  });
+  return { data: out, total: total, notes: notes };
+}
+
+$('file').addEventListener('change', async ev => {
+  const f = ev.target.files[0]; if (!f) return;
+  $('drop').textContent = f.name; $('drop').classList.add('has');
+  try {
+    const r = await readFile(f);
+    parsed = r.data; preview = null;
+    $('resultCard').style.display = 'none'; $('importCard').style.display = 'none';
+    const counts = SHEETS.map(s => s.name + ': ' + parsed[s.key].length).join(' · ');
+    $('fileInfo').style.display = 'block';
+    $('fileInfo').innerHTML = esc(r.total + ' rows read — ' + counts) + (r.notes.length ? '<br><small>' + r.notes.map(esc).join('<br>') + '</small>' : '');
+    $('btnCheck').disabled = r.total === 0;
+  } catch(e) {
+    parsed = null; $('btnCheck').disabled = true;
+    $('fileInfo').style.display = 'block'; $('fileInfo').textContent = 'Could not read that file: ' + e.message;
+  }
+});
+
+function saveLinks(){ store.set('ttw_sheetUrl', $('writeUrl').value.trim()); store.set('ttw_dashUrl', $('readUrl').value.trim()); }
+
+async function post(payload){
+  const url = $('writeUrl').value.trim();
+  if (!url) throw new Error('Paste the write script link in step 1.');
+  if (!$('pin').value.trim()) throw new Error('Enter the management PIN in step 1.');
+  payload.pin = $('pin').value.trim();
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 120000);
+    let j = null;
+    try {
+      const res = await fetch(url, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify(payload), signal: ctl.signal });
+      j = await res.json();
+    } catch(e) {
+      throw new Error(e && e.name === 'AbortError' ? 'The server took too long. Check the sheet, then run the import again — it never adds anything twice.' : 'Could not reach the server (check the link and your connection).');
+    } finally { clearTimeout(t); }
+    if (j && j.status === 'busy') { await new Promise(r => setTimeout(r, 5000)); continue; }
+    if (j && j.status === 'ok') return j;
+    throw new Error((j && j.message) || 'Unexpected reply from the server. Make sure the write script is the latest version and is deployed.');
+  }
+  throw new Error('The server is busy with another save. Wait a minute and try again.');
+}
+
+function renderIssues(){
+  const only = $('chkErr').checked;
+  const list = (preview.issues || []).filter(i => !only || i.level === 'error');
+  $('issues').innerHTML = list.map(i => '<tr><td>' + esc(i.sheet) + '</td><td>' + esc(i.row) + '</td><td><span class="tag ' + i.level + '">' + esc(i.level) + '</span></td><td>' + esc(i.msg) + '</td></tr>').join('');
+  $('noIssues').style.display = (preview.issuesTotal === 0) ? 'block' : 'none';
+  if (preview.issuesTotal > preview.issues.length) {
+    $('issues').insertAdjacentHTML('beforeend', '<tr><td colspan="4"><small>Showing the first ' + preview.issues.length + ' of ' + preview.issuesTotal + ' messages.</small></td></tr>');
+  }
+}
+$('chkErr').addEventListener('change', () => preview && renderIssues());
+
+function stat(label, n, cls){ return '<div class="stat ' + (cls||'') + '"><b>' + n + '</b><span>' + label + '</span></div>'; }
+function renderStats(s){
+  const v = s.vehicles;
+  $('stats').innerHTML =
+    stat('cars to add', v.add, 'ok') + stat('…of which still in the workshop', v.open, 'ok') + stat('cars already there', v.skip + v.update) +
+    stat('estimates', s.estimates.add + s.estimates.update, 'ok') + stat('cost entries', s.costs.add, 'ok') +
+    stat('invoices', s.invoices.add + s.invoices.update, 'ok') + stat('payments', s.payments.add, 'ok') +
+    stat('already in the system (skipped)', v.skip + s.estimates.skip + s.costs.skip + s.invoices.skip + s.payments.skip) +
+    stat('rows with errors (left out)', v.error + s.estimates.error + s.costs.error + s.invoices.error + s.payments.error, (v.error + s.estimates.error + s.costs.error + s.invoices.error + s.payments.error) ? 'err' : '');
+}
+
+$('btnCheck').addEventListener('click', async () => {
+  if (busy || !parsed) return; busy = true; saveLinks();
+  $('btnCheck').disabled = true; $('btnCheck').textContent = 'Checking…';
+  try {
+    const j = await post(Object.assign({ action:'backlog_import', mode:'preview', overwrite: $('chkOver').checked }, parsed));
+    preview = j;
+    $('resultCard').style.display = 'block'; $('importCard').style.display = 'block';
+    renderStats(j.summary); renderIssues();
+    const s = j.summary;
+    const doable = s.vehicles.add + s.vehicles.update + s.estimates.add + s.estimates.update + s.costs.add + s.invoices.add + s.invoices.update + s.payments.add;
+    $('btnImport').disabled = doable === 0;
+    $('doneMsg').style.display = 'none';
+    $('resultCard').scrollIntoView({ behavior:'smooth' });
+  } catch(e) { alert(e.message); }
+  busy = false; $('btnCheck').disabled = false; $('btnCheck').textContent = 'Check the file';
+});
+
+// Re-check when the overwrite choice changes, so the numbers shown match what will happen
+$('chkOver').addEventListener('change', () => { if (preview && !busy) $('btnCheck').click(); });
+
+const CHUNK = { vehicles: 20, estimates: 250, costs: 250, invoices: 250, payments: 250 };
+$('btnImport').addEventListener('click', async () => {
+  if (busy || !parsed || !preview) return;
+  if (!confirm('Import the checked rows into the system now?')) return;
+  busy = true; saveLinks(); $('btnImport').disabled = true; $('btnCheck').disabled = true;
+  const bad = {}; (preview.issues || []).forEach(i => { if (i.level === 'error') bad[i.sheet + '#' + i.row] = true; });
+  // the server returns at most 400 messages; if there were more, re-validate on the server per chunk (it skips bad rows itself)
+  const jobs = [];
+  SHEETS.forEach(sh => {
+    const rows = parsed[sh.key].filter(r => !bad[sh.name + '#' + r.row]);
+    for (let i = 0; i < rows.length; i += CHUNK[sh.key]) jobs.push({ key: sh.key, rows: rows.slice(i, i + CHUNK[sh.key]) });
+  });
+  const tot = { vehicles:{add:0,update:0,open:0,skip:0,error:0}, estimates:{add:0,update:0,skip:0,error:0}, costs:{add:0,skip:0,error:0}, invoices:{add:0,update:0,skip:0,error:0}, payments:{add:0,skip:0,error:0} };
+  $('prog').style.display = 'block'; $('bar').style.width = '0%'; $('doneMsg').style.display = 'none';
+  let done = 0;
+  try {
+    for (const job of jobs) {
+      const body = { action:'backlog_import', mode:'commit', overwrite: $('chkOver').checked, vehicles:[], estimates:[], costs:[], invoices:[], payments:[] };
+      body[job.key] = job.rows;
+      const j = await post(body);
+      Object.keys(tot).forEach(k => Object.keys(tot[k]).forEach(f => { tot[k][f] += (j.summary[k] && j.summary[k][f]) || 0; }));
+      done++; $('bar').style.width = Math.round(done / jobs.length * 100) + '%';
+    }
+    const m = $('doneMsg'); m.style.display = 'block'; m.className = 'msg ok';
+    m.innerHTML = '<b>Import finished.</b> Cars added: ' + tot.vehicles.add + (tot.vehicles.update ? ', updated: ' + tot.vehicles.update : '') + ' (' + tot.vehicles.open + ' still in the workshop) · Estimates: ' + (tot.estimates.add + tot.estimates.update) +
+      ' · Cost entries: ' + tot.costs.add + ' · Invoices: ' + (tot.invoices.add + tot.invoices.update) + ' · Payments: ' + tot.payments.add +
+      '<br><small>On the foreman form, tap &ldquo;check the server for missing cars&rdquo; to bring the open cars onto a device. A line was added to the &ldquo;Import Log&rdquo; tab of the sheet.</small>';
+    preview = null; $('btnImport').disabled = true;
+  } catch(e) {
+    const m = $('doneMsg'); m.style.display = 'block'; m.className = 'msg err';
+    m.textContent = 'Stopped part-way: ' + e.message + ' Running the import again is safe — rows already imported are skipped.';
+    $('btnImport').disabled = false;
+  }
+  busy = false; $('btnCheck').disabled = false;
+});
+
+// ── Backup & export ───────────────────────────────────────────────────
+function bk(msg, cls){ const m = $('bkMsg'); m.style.display = 'block'; m.className = 'msg ' + (cls || 'info'); m.innerHTML = msg; }
+function describeBackup(b){
+  if (!b) return 'No backup has been taken yet. Run <b>setupBackupTrigger</b> once in the write script to start the nightly backups.';
+  return 'Last backup: <b>' + esc(b.at) + '</b>' + (b.manual ? ' (taken by hand)' : ' (nightly)') + ' — <a href="' + esc(b.url) + '" target="_blank" rel="noopener">open the Drive copy</a>' +
+    (b.emailed ? ', emailed' + (b.attached ? ' with the Excel file attached' : ' (link only, file too large)') : ', no email sent (no recipients set)') +
+    (b.pruned ? '; ' + b.pruned + ' older copies removed' : '') + '.';
+}
+$('btnBackup').addEventListener('click', async () => {
+  saveLinks(); $('btnBackup').disabled = true; bk('Saving a copy… this can take a minute.');
+  try { const j = await post({ action:'backup_now' }); bk(describeBackup(j.backup), 'ok'); }
+  catch(e) { bk(esc(e.message), 'err'); }
+  $('btnBackup').disabled = false;
+});
+$('btnLast').addEventListener('click', async () => {
+  saveLinks();
+  try { const j = await post({ action:'backup_status' }); bk(describeBackup(j.backup)); }
+  catch(e) { bk(esc(e.message), 'err'); }
+});
+$('btnExport').addEventListener('click', async () => {
+  saveLinks();
+  const url = $('readUrl').value.trim(), pin = $('pin').value.trim();
+  if (!url || !pin) { bk('Enter the dashboard link and the PIN in step 1.', 'err'); return; }
+  $('btnExport').disabled = true; bk('Preparing the export…');
+  try {
+    const res = await fetch(url + (url.indexOf('?') < 0 ? '?' : '&') + 'action=backlog_export&pin=' + encodeURIComponent(pin));
+    const j = await res.json();
+    if (!j.ok) throw new Error(j.error === 'Unauthorized' || j.error === 'Invalid PIN' ? 'Wrong PIN.' : (j.error || 'The dashboard script did not accept the request — is it the latest version?'));
+    const wb = XLSX.utils.book_new();
+    Object.keys(EXPORT_NAMES).forEach(k => {
+      const rows = [EXPORT_HEADERS[k]].concat((j.data[k] || []));
+      const ws = XLSX.utils.aoa_to_sheet(rows);
+      ws['!cols'] = EXPORT_HEADERS[k].map(() => ({ wch: 18 }));
+      XLSX.utils.book_append_sheet(wb, ws, EXPORT_NAMES[k]);
+    });
+    const stamp = new Date().toISOString().slice(0, 10);
+    XLSX.writeFile(wb, 'Workshop_export_' + stamp + '.xlsx');
+    bk('Export downloaded: ' + Object.keys(EXPORT_NAMES).map(k => EXPORT_NAMES[k] + ' ' + (j.data[k] || []).length).join(' · ') + '.', 'ok');
+  } catch(e) { bk(esc(e.message), 'err'); }
+  $('btnExport').disabled = false;
+});
+
+// show the garage name once the dashboard link is known
+(async () => {
+  const u = $('readUrl').value.trim(); if (!u) return;
+  try { const j = await (await fetch(u + (u.indexOf('?') < 0 ? '?' : '&') + 'action=garage_config')).json(); if (j.ok && j.data) $('wsName').textContent = j.data.settings.name + ' — management PIN required'; } catch(e) {}
+})();
+</script>
+</body>
+</html>

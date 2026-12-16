@@ -30,7 +30,8 @@ function getConfig() {
     'Foreman Names','Form Access Token','Finance PIN','Budget Threshold %',
     'Senior Management WhatsApp','HR PIN','Ops WhatsApp Group Link',
     'Currency Symbol','Country Dialing Code','Work Day Start','Work Day End',
-    'Working Days','Senior Chargehand Role'
+    'Working Days','Senior Chargehand Role',
+    'Backup Emails','Backup Keep Days','Backup Hour'
   ];
 
   data.forEach(row => {
@@ -418,6 +419,9 @@ function createConfigSheet(ss) {
     ['Senior Management WhatsApp', '0771234567'],
     ['HR PIN',              '9012'],
     ['Ops WhatsApp Group Link', ''],
+    ['Backup Emails',       ''],
+    ['Backup Keep Days',    '90'],
+    ['Backup Hour',         '23'],
   ].concat(DEFAULT_GARAGE_SETTINGS_);
   ws.getRange(2, 1, defaults.length, 2).setValues(defaults);
   ws.setColumnWidth(1, 200);
@@ -832,6 +836,19 @@ function doPost(e) {
       const r = data.action === 'incoming_submit' ? incomingSubmit_(getSheet(), data) : incomingAccept_(getSheet(), data);
       SpreadsheetApp.flush();
       return reply(r);
+    }
+
+    // Backlog import and backups (management PIN) — separate from the daily report
+    if (data.action === 'backlog_import') {
+      const r = backlogImport_(getSheet(), data);
+      SpreadsheetApp.flush();
+      return reply(r);
+    }
+    if (data.action === 'backup_now' || data.action === 'backup_status') {
+      if ((getConfig()['Dashboard PIN'] || '1234') !== (data.pin || '').toString().trim()) return reply({ status: 'error', message: 'Invalid PIN' });
+      if (data.action === 'backup_now') return reply({ status: 'ok', backup: runBackup_(true) });
+      const last = PropertiesService.getScriptProperties().getProperty('ttw_last_backup');
+      return reply({ status: 'ok', backup: last ? JSON.parse(last) : null });
     }
 
     const props = PropertiesService.getScriptProperties();
@@ -1500,6 +1517,8 @@ function setupTriggers() {
     .timeBased().everyDays(1).atHour(hour).create();
   ScriptApp.newTrigger('checkDueSurveys')
     .timeBased().everyDays(1).atHour(hour).create();
+  ScriptApp.newTrigger('nightlyBackup')
+    .timeBased().everyDays(1).atHour(Math.min(23, Math.max(0, parseInt(cfg['Backup Hour']||'23', 10) || 23))).create();
 
   Logger.log('Triggers set for ' + hour + ':00 daily');
 }
@@ -1616,4 +1635,410 @@ function incomingAccept_(ss, data) {
   if (st === 'Accepted') return { status: 'ok', incoming_id: id, state: 'Accepted', already: true };
   ws.getRange(row, 8, 1, 3).setValues([['Accepted', data.accepted_at || new Date().toISOString(), data.accepted_by || '']]);
   return { status: 'ok', incoming_id: id, state: 'Accepted' };
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// BACKLOG IMPORT — loads the filled-in "Vehicle Backlog Template" into the
+// system tabs. Sent by the Backlog Import page as {action:'backlog_import'}
+// with the Dashboard PIN. mode 'preview' only checks and reports; mode
+// 'commit' writes the rows that passed. Safe to run twice: cars, estimates and
+// invoices already in the sheet are skipped (unless "overwrite" is ticked), and
+// cost / payment lines already there are never added again.
+// ═══════════════════════════════════════════════════════════════════════
+function bl_S_(v) { return (v === null || v === undefined) ? '' : v.toString().trim(); }
+function bl_reg_(v) { return bl_S_(v).toUpperCase().replace(/\s+/g, ''); }
+function bl_num_(v) {
+  const s = bl_S_(v).replace(/[\s,]/g, '').replace(/^[^0-9.\-]+/, '');
+  if (s === '' || isNaN(Number(s))) return null;
+  return Number(s);
+}
+// '' = empty, null = not a date, else {d:'yyyy-MM-dd', t:'HH:mm' or ''}
+function bl_date_(v) {
+  const s = bl_S_(v);
+  if (!s) return '';
+  const m = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})(?:[ T](\d{1,2}):(\d{2}))?/);
+  if (!m) return null;
+  const y = +m[1], mo = +m[2], d = +m[3];
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+  const p2 = n => (n < 10 ? '0' : '') + n;
+  const t = m[4] !== undefined ? p2(+m[4]) + ':' + m[5] : '';
+  if (m[4] !== undefined && (+m[4] > 23 || +m[5] > 59)) return null;
+  return { d: y + '-' + p2(mo) + '-' + p2(d), t: t };
+}
+function bl_time_(v) {          // '' | null | 'HH:mm'
+  const s = bl_S_(v);
+  if (!s) return '';
+  const m = s.match(/^(\d{1,2}):(\d{2})/);
+  if (!m || +m[1] > 23 || +m[2] > 59) return null;
+  return (+m[1] < 10 ? '0' : '') + (+m[1]) + ':' + m[2];
+}
+function bl_yn_(v) {            // true | false | '' (blank) | null (not understood)
+  const s = bl_S_(v).toLowerCase();
+  if (!s) return '';
+  if (/^(yes|y|true|1)$/.test(s)) return true;
+  if (/^(no|n|false|0)$/.test(s)) return false;
+  return null;
+}
+
+function backlogImport_(ss, data) {
+  const cfg = getConfig();
+  if ((cfg['Dashboard PIN'] || '1234') !== bl_S_(data.pin)) return { status: 'error', message: 'Invalid PIN' };
+  const commit = data.mode === 'commit';
+  const overwrite = !!data.overwrite;
+  const tz = Session.getScriptTimeZone();
+  const now = new Date();
+  const today = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
+  const nowStamp = Utilities.formatDate(now, tz, 'yyyy-MM-dd HH:mm');
+  const g = getGarageConfig_(false);
+  const jobById = {}, jobByName = {}; g.jobTypes.forEach(j => { jobById[j.id] = j; jobByName[j.name.toLowerCase()] = j; });
+  const stageById = {}, stageByName = {}; g.stages.forEach(s => { stageById[s.id] = s; stageByName[s.label.toLowerCase()] = s; });
+  const deptByName = {}; g.departments.forEach(d => { deptByName[d.name.toLowerCase()] = d; });
+  const resolveJob = t => jobById[t] || jobByName[t.toLowerCase()] || null;
+  const resolveStage = t => stageById[t] || stageByName[t.toLowerCase()] || null;
+
+  const issues = [];
+  const issue = (sheet, row, level, msg) => issues.push({ sheet: sheet, row: row, level: level, msg: msg });
+  const sum = {
+    vehicles: { add: 0, update: 0, skip: 0, error: 0, open: 0 },
+    estimates: { add: 0, update: 0, skip: 0, error: 0 },
+    costs: { add: 0, skip: 0, error: 0 },
+    invoices: { add: 0, update: 0, skip: 0, error: 0 },
+    payments: { add: 0, skip: 0, error: 0 }
+  };
+  const dateStr = v => v instanceof Date ? Utilities.formatDate(v, tz, 'yyyy-MM-dd') : bl_S_(v).substring(0, 10);
+  const timeStr = v => v instanceof Date ? Utilities.formatDate(v, tz, 'HH:mm') : bl_S_(v).substring(0, 5);
+  const readTab = name => { const ws = ss.getSheetByName(name); return (ws && ws.getLastRow() > 1) ? ws.getDataRange().getValues().slice(1) : []; };
+
+  // ── Vehicles ───────────────────────────────────────────────────────
+  const vhWs = ss.getSheetByName('Vehicle History');
+  const vhRows = readTab('Vehicle History');
+  const vhIdx = {};   // reg key -> 0-based index in vhRows
+  vhRows.forEach((r, i) => { const k = bl_reg_(r[0]); if (k && !(k in vhIdx)) vhIdx[k] = i; });
+  const knownRegs = {}; Object.keys(vhIdx).forEach(k => { knownRegs[k] = true; });
+  const planV = [], seenV = {};
+
+  (data.vehicles || []).forEach(v => {
+    const row = v.row;
+    const regRaw = bl_S_(v.reg).toUpperCase();
+    const key = bl_reg_(v.reg);
+    if (!key) { issue('Vehicles', row, 'error', 'Reg # is missing'); sum.vehicles.error++; return; }
+    if (seenV[key]) { issue('Vehicles', row, 'error', 'Reg ' + regRaw + ' is already on row ' + seenV[key] + ' — each car goes on one row'); sum.vehicles.error++; return; }
+    seenV[key] = row; knownRegs[key] = true;
+    let bad = false;
+    const err = msg => { issue('Vehicles', row, 'error', msg); bad = true; };
+    const dt = (label, val) => { const x = bl_date_(val); if (x === null) { err(label + ' "' + bl_S_(val) + '" is not a date — use yyyy-mm-dd, e.g. 2026-11-30'); return ''; } return x ? x.d : ''; };
+    const firstSeen = dt('First Seen', v.firstSeen), lastSeen = dt('Last Seen', v.lastSeen), received = dt('Date Received', v.received);
+    let collectedAt = '';
+    { const x = bl_date_(v.collectedAt); if (x === null) err('Collected At "' + bl_S_(v.collectedAt) + '" is not a date — use yyyy-mm-dd'); else if (x) collectedAt = x.d + (x.t ? ' ' + x.t : ''); }
+    let collected = bl_yn_(v.collected);
+    if (collected === null) { err('Collected must be Yes or No'); collected = false; }
+    if (collected === '') { collected = false; issue('Vehicles', row, 'warn', 'Collected is blank — treated as No'); }
+    const jobTxt = bl_S_(v.jobType);
+    const job = jobTxt ? resolveJob(jobTxt) : null;
+    if (jobTxt && !job) issue('Vehicles', row, 'warn', 'Job type "' + jobTxt + '" is not in your Job Types tab — stored as typed');
+    const curTxt = bl_S_(v.curStage);
+    const open = !collected && !!curTxt;
+    let stage = null;
+    if (curTxt) {
+      stage = resolveStage(curTxt);
+      if (!stage) { if (open) err('Current Stage "' + curTxt + '" is not a stage in your Stages tab (see the Lists sheet)'); }
+      else if (open && job && !job.rework && !job.custom && job.stages.length && job.stages.indexOf(stage.id) < 0) err('Stage "' + stage.label + '" is not part of the ' + job.name + ' job — pick one of its stages');
+    }
+    if (open && !job) err('A car still in the workshop needs a valid Last Job Type');
+    const lastStageTxt = bl_S_(v.stage);
+    const lastStage = lastStageTxt ? resolveStage(lastStageTxt) : null;
+    if (lastStageTxt && !lastStage && !open) issue('Vehicles', row, 'warn', 'Last Stage Reached "' + lastStageTxt + '" is not a known stage — stored as typed');
+    let rework = bl_yn_(v.rework);
+    if (rework === null) { err('Rework? must be Yes or No'); rework = false; }
+    if (rework === '') rework = !!(job && job.rework);
+    let sections = [];
+    if (open && rework) {
+      bl_S_(v.sections).split(/[,;\/]/).map(x => x.trim()).filter(Boolean).forEach(sx => {
+        const d = deptByName[sx.toLowerCase()];
+        if (d) sections.push(d); else err('Section "' + sx + '" is not a department in your Stages tab');
+      });
+      if (!bl_S_(v.complaint)) issue('Vehicles', row, 'warn', 'Rework car without a complaint');
+    }
+    let visits = bl_num_(v.visits), reworks = bl_num_(v.reworks);
+    if (bl_S_(v.visits) && visits === null) err('Total Visits must be a number');
+    if (bl_S_(v.reworks) && reworks === null) err('Rework Count must be a number');
+    const hold = bl_yn_(v.onHold);
+    if (hold === null) err('On Hold? must be Yes or No');
+    const est = bl_S_(v.estHours);
+    if (est && (bl_num_(est) === null)) err('Stage Estimate (hours) must be a whole number');
+    if (bad) { sum.vehicles.error++; return; }
+
+    const exists = key in vhIdx;
+    if (exists && !overwrite) { sum.vehicles.skip++; issue('Vehicles', row, 'info', regRaw + ' is already in Vehicle History — skipped'); return; }
+    if (open && !received) issue('Vehicles', row, 'warn', 'Date Received is blank — today is used');
+    planV.push({
+      row: row, key: key, exists: exists, idx: vhIdx[key], open: open, reg: regRaw,
+      owner: bl_S_(v.owner), phone: bl_S_(v.phone),
+      visits: visits === null ? 1 : visits, reworks: reworks === null ? (rework ? 1 : 0) : reworks,
+      // a car still in the workshop is "seen today" so it comes back to the foreman's list
+      firstSeen: open ? (received || firstSeen || today) : (firstSeen || lastSeen || received || ''),
+      lastSeen: open ? today : (lastSeen || firstSeen || received || ''),
+      jobType: job ? job.id : jobTxt, stage: open ? stage.id : (lastStage ? lastStage.id : lastStageTxt),
+      desc: bl_S_(v.job), collected: collected, collectedAt: collected ? (collectedAt || lastSeen || '') : '',
+      received: received || today, job: job, curStage: stage, rework: rework, sections: sections,
+      complaint: bl_S_(v.complaint), custodian: bl_S_(v.custodian), est: est, onHold: hold === true,
+      holdWhy: bl_S_(v.holdWhy), billing: bl_S_(v.billing), charged: bl_S_(v.charged)
+    });
+    sum.vehicles[exists ? 'update' : 'add']++;
+    if (open) sum.vehicles.open++;
+  });
+
+  // ── Estimates ──────────────────────────────────────────────────────
+  const jcRows = readTab('Job Costing'); const jcIdx = {};
+  jcRows.forEach((r, i) => { const k = bl_reg_(r[0]); if (k && !(k in jcIdx)) jcIdx[k] = i; });
+  const planE = [], seenE = {};
+  (data.estimates || []).forEach(e => {
+    const row = e.row, key = bl_reg_(e.reg);
+    if (!key) { issue('Estimates', row, 'error', 'Reg # is missing'); sum.estimates.error++; return; }
+    if (seenE[key]) { issue('Estimates', row, 'error', 'Reg ' + bl_S_(e.reg).toUpperCase() + ' is also on row ' + seenE[key] + ' — one estimate per car'); sum.estimates.error++; return; }
+    seenE[key] = row;
+    const amt = bl_num_(e.amount);
+    if (amt === null || amt < 0) { issue('Estimates', row, 'error', 'Estimate Vehicle Cost must be a number (e.g. 1250.50)'); sum.estimates.error++; return; }
+    const at = bl_date_(e.setAt);
+    if (at === null) { issue('Estimates', row, 'error', 'Set At is not a date — use yyyy-mm-dd hh:mm'); sum.estimates.error++; return; }
+    if (!knownRegs[key]) issue('Estimates', row, 'warn', bl_S_(e.reg).toUpperCase() + ' is not on the Vehicles sheet or in Vehicle History');
+    const exists = key in jcIdx;
+    if (exists && !overwrite) { sum.estimates.skip++; issue('Estimates', row, 'info', bl_S_(e.reg).toUpperCase() + ' already has an estimate — skipped'); return; }
+    planE.push({ row: row, key: key, exists: exists, idx: jcIdx[key], reg: bl_S_(e.reg).toUpperCase(), amount: amt,
+      setBy: bl_S_(e.setBy) || 'Backlog import', setAt: at ? at.d + ' ' + (at.t || '00:00') : nowStamp });
+    sum.estimates[exists ? 'update' : 'add']++;
+  });
+
+  // ── Cost entries and payments (line items: never added twice) ──────
+  const occ = (rows, keyFn) => { const m = {}; rows.forEach(r => { const k = keyFn(r); m[k] = (m[k] || 0) + 1; }); return m; };
+  const costKeyOf = (reg, cat, desc, amt, d, t) => [bl_reg_(reg), bl_S_(cat).toLowerCase(), bl_S_(desc).toLowerCase(), Number(amt), d, t].join('|');
+  const existingCost = occ(readTab('Cost Entries'), r => costKeyOf(r[0], r[1], r[2], r[3], dateStr(r[6]), timeStr(r[7])));
+  const fileCost = {}, planC = [];
+  (data.costs || []).forEach(c => {
+    const row = c.row;
+    const amt = bl_num_(c.amount), d = bl_date_(c.date), t = bl_time_(c.time);
+    if (!bl_reg_(c.reg)) { issue('Cost Entries', row, 'error', 'Reg # is missing'); sum.costs.error++; return; }
+    if (!bl_S_(c.category)) { issue('Cost Entries', row, 'error', 'Category is missing'); sum.costs.error++; return; }
+    if (amt === null) { issue('Cost Entries', row, 'error', 'Amount must be a number'); sum.costs.error++; return; }
+    if (d === null || t === null) { issue('Cost Entries', row, 'error', 'Date must be yyyy-mm-dd and Time hh:mm'); sum.costs.error++; return; }
+    if (!d) issue('Cost Entries', row, 'warn', 'Date is blank — today is used (this affects as-at views)');
+    if (!knownRegs[bl_reg_(c.reg)]) issue('Cost Entries', row, 'warn', bl_S_(c.reg).toUpperCase() + ' is not on the Vehicles sheet or in Vehicle History');
+    const dd = d ? d.d : today, tt = t || '00:00';
+    const k = costKeyOf(c.reg, c.category, c.description, amt, dd, tt);
+    fileCost[k] = (fileCost[k] || 0) + 1;
+    if (fileCost[k] <= (existingCost[k] || 0)) { sum.costs.skip++; return; }
+    planC.push([bl_S_(c.reg).toUpperCase(), bl_S_(c.category), bl_S_(c.description), amt, bl_S_(c.by) || 'Backlog import', bl_S_(c.role), dd, tt]);
+    sum.costs.add++;
+  });
+  const payKeyOf = (reg, amt, method, ref, d, t) => [bl_reg_(reg), Number(amt), bl_S_(method).toLowerCase(), bl_S_(ref).toLowerCase(), d, t].join('|');
+  const existingPay = occ(readTab('Payments'), r => payKeyOf(r[0], r[1], r[2], r[3], dateStr(r[6]), timeStr(r[7])));
+  const filePay = {}, planP = [];
+  (data.payments || []).forEach(p => {
+    const row = p.row;
+    const amt = bl_num_(p.amount), d = bl_date_(p.date), t = bl_time_(p.time);
+    if (!bl_reg_(p.reg)) { issue('Payments', row, 'error', 'Reg # is missing'); sum.payments.error++; return; }
+    if (amt === null || amt <= 0) { issue('Payments', row, 'error', 'Amount must be a number above zero'); sum.payments.error++; return; }
+    if (d === null || t === null) { issue('Payments', row, 'error', 'Date must be yyyy-mm-dd and Time hh:mm'); sum.payments.error++; return; }
+    if (!d) issue('Payments', row, 'warn', 'Date is blank — today is used');
+    if (!knownRegs[bl_reg_(p.reg)]) issue('Payments', row, 'warn', bl_S_(p.reg).toUpperCase() + ' is not on the Vehicles sheet or in Vehicle History');
+    const dd = d ? d.d : today, tt = t || '00:00', method = bl_S_(p.method) || 'Other';
+    const k = payKeyOf(p.reg, amt, method, p.reference, dd, tt);
+    filePay[k] = (filePay[k] || 0) + 1;
+    if (filePay[k] <= (existingPay[k] || 0)) { sum.payments.skip++; return; }
+    planP.push([bl_S_(p.reg).toUpperCase(), amt, method, bl_S_(p.reference), bl_S_(p.by) || 'Backlog import', bl_S_(p.role), dd, tt]);
+    sum.payments.add++;
+  });
+
+  // ── Invoices ───────────────────────────────────────────────────────
+  const rvRows = readTab('Revenue'); const rvIdx = {};
+  rvRows.forEach((r, i) => { const k = bl_reg_(r[0]); if (k && !(k in rvIdx)) rvIdx[k] = i; });
+  const planI = [], seenI = {};
+  (data.invoices || []).forEach(x => {
+    const row = x.row, key = bl_reg_(x.reg);
+    if (!key) { issue('Invoices', row, 'error', 'Reg # is missing'); sum.invoices.error++; return; }
+    if (seenI[key]) { issue('Invoices', row, 'error', 'Reg ' + bl_S_(x.reg).toUpperCase() + ' is also on row ' + seenI[key] + ' — one invoice total per car'); sum.invoices.error++; return; }
+    seenI[key] = row;
+    const amt = bl_num_(x.amount);
+    if (amt === null || amt < 0) { issue('Invoices', row, 'error', 'Invoice Amount must be a number'); sum.invoices.error++; return; }
+    const at = bl_date_(x.setAt);
+    if (at === null) { issue('Invoices', row, 'error', 'Set At is not a date — use yyyy-mm-dd hh:mm'); sum.invoices.error++; return; }
+    if (!knownRegs[key]) issue('Invoices', row, 'warn', bl_S_(x.reg).toUpperCase() + ' is not on the Vehicles sheet or in Vehicle History');
+    const exists = key in rvIdx;
+    if (exists && !overwrite) { sum.invoices.skip++; issue('Invoices', row, 'info', bl_S_(x.reg).toUpperCase() + ' already has an invoice — skipped'); return; }
+    planI.push({ key: key, exists: exists, idx: rvIdx[key], prev: exists ? rvRows[rvIdx[key]][1] : '', reg: bl_S_(x.reg).toUpperCase(), amount: amt,
+      ref: bl_S_(x.ref), setBy: bl_S_(x.setBy) || 'Backlog import', setAt: at ? at.d + ' ' + (at.t || '00:00') : nowStamp });
+    sum.invoices[exists ? 'update' : 'add']++;
+  });
+
+  const errorCount = issues.filter(i => i.level === 'error').length;
+  const out = { status: 'ok', mode: commit ? 'commit' : 'preview', summary: sum, errors: errorCount,
+    issues: issues.slice(0, 400), issuesTotal: issues.length };
+  if (!commit) return out;
+
+  // ── Commit: write what passed ──────────────────────────────────────
+  // Vehicle History
+  let ws = vhWs;
+  if (!ws && planV.length) {
+    ws = ss.insertSheet('Vehicle History');
+    const hdrs = ['Reg #','Owner Name','Owner Phone','Total Visits','Rework Count','First Seen','Last Seen','Last Job Type','Last Stage Reached','Last Job Description','Collected','Collected At','Lifetime Stage Events','Lifetime Sign-offs'];
+    ws.appendRow(hdrs); formatHeaderRow(ws, 1, hdrs.length);
+  }
+  const vhRow = p => [p.reg, p.owner, p.phone, p.visits, p.reworks, p.firstSeen, p.lastSeen, p.jobType, p.stage, p.desc, p.collected ? 'Yes' : 'No', p.collectedAt];
+  planV.filter(p => p.exists).forEach(p => {
+    const ex = vhRows[p.idx];
+    const cur = vhRow(p);
+    // keep what is already known when the template leaves a cell blank
+    if (!p.owner) cur[1] = ex[1]; if (!p.phone) cur[2] = ex[2];
+    ws.getRange(p.idx + 2, 1, 1, 12).setValues([cur]);
+  });
+  const newV = planV.filter(p => !p.exists);
+  if (newV.length) {
+    const start = ws.getLastRow() + 1;
+    const need = start + newV.length - 1 - ws.getMaxRows();
+    if (need > 0) ws.insertRowsAfter(ws.getMaxRows(), need);
+    ws.getRange(start, 3, newV.length, 1).setNumberFormat('@');   // keep the phone's leading 0
+    appendRows_(ws, newV.map(p => vhRow(p).concat(['', ''])));
+  }
+
+  // Cars still in the workshop: events + rework details so they show on the pipeline and restore on the form
+  planV.filter(p => p.open).forEach(p => {
+    const label = id => (stageById[id] || {}).label || id;
+    const log = [];
+    if (p.rework) {
+      const seen = {};
+      p.sections.forEach(d => (d.stages || []).forEach(sid => { if (sid !== p.curStage.id && !seen[sid] && stageById[sid] && stageById[sid].active) { seen[sid] = true; log.push({ time: '08:00', day: p.received, event: 'Rework section: ' + d.name + ' (backlog import)', stage: sid, stageLabel: label(sid) }); } }));
+    }
+    if (p.onHold) log.push({ time: '08:00', day: p.received, event: 'Placed on hold — awaiting spares' + (p.holdWhy ? ' (' + p.holdWhy + ')' : ''), stage: p.curStage.id, stageLabel: label(p.curStage.id) });
+    log.push({ time: '08:00', day: p.received, event: 'Backlog import: now at ' + label(p.curStage.id), stage: p.curStage.id, stageLabel: label(p.curStage.id) });
+    const car = {
+      reg: p.reg, ownerName: p.owner, ownerPhone: p.phone, jobType: p.jobType, isRework: p.rework,
+      currentStageId: p.curStage.id, statusLog: log, signoffs: {}, onHold: p.onHold, holdSupplier: p.holdWhy, holdEstimate: '',
+      stageCustodians: p.custodian ? (function () { const o = {}; o[p.curStage.id] = p.custodian; return o; })() : {},
+      stageEstimates: p.est ? (function () { const o = {}; o[p.curStage.id] = p.est; return o; })() : {},
+      collected: false, reworkComplaint: p.complaint, reworkSections: p.sections.map(d => d.name),
+      billingOutcome: p.billing, billingAmount: p.charged
+    };
+    const pk = { day_id: 'backlog-' + p.key, date: p.received, vehicles: [car] };
+    writeStageTransitions(ss, pk);
+    if (p.rework) writeReworkLog(ss, pk);
+  });
+
+  // Estimates (first figure stays the "original")
+  if (planE.length) {
+    const jc = getOrCreateJobCostingSheet(ss);
+    planE.filter(p => p.exists).forEach(p => {
+      const ex = jc.getRange(p.idx + 2, 1, 1, 11).getValues()[0];
+      const had = parseFloat(ex[1]) || 0;
+      const orig = (ex[8] === '' || ex[8] == null) ? had : ex[8];
+      const origAt = (ex[9] === '' || ex[9] == null) ? (ex[3] instanceof Date ? Utilities.formatDate(ex[3], tz, 'yyyy-MM-dd HH:mm') : ex[3]) : ex[9];
+      const revs = (parseInt(ex[10]) || 0) + (had !== p.amount ? 1 : 0);
+      jc.getRange(p.idx + 2, 1, 1, 4).setValues([[p.reg, p.amount, p.setBy, p.setAt]]);
+      jc.getRange(p.idx + 2, 9, 1, 3).setValues([[orig, origAt, revs]]);
+    });
+    appendRows_(jc, planE.filter(p => !p.exists).map(p => [p.reg, p.amount, p.setBy, p.setAt, 'No', '', '', '', p.amount, p.setAt, 0]));
+  }
+  if (planC.length) appendRows_(getOrCreateCostEntriesSheet(ss), planC);
+  if (planP.length) appendRows_(getOrCreatePaymentsSheet(ss), planP);
+  if (planI.length) {
+    const rv = getOrCreateRevenueSheet(ss);
+    planI.filter(p => p.exists).forEach(p => rv.getRange(p.idx + 2, 1, 1, 6).setValues([[p.reg, p.amount, p.ref, p.setBy, p.setAt, p.prev]]));
+    appendRows_(rv, planI.filter(p => !p.exists).map(p => [p.reg, p.amount, p.ref, p.setBy, p.setAt, '']));
+  }
+
+  // One log line per commit so the import can be traced
+  let lg = ss.getSheetByName('Import Log');
+  if (!lg) { lg = ss.insertSheet('Import Log'); const h = ['When','Vehicles added','Vehicles updated','Open cars','Estimates','Cost entries','Invoices','Payments','Skipped (already there)','Rows with errors']; lg.appendRow(h); formatHeaderRow(lg, 1, h.length); }
+  lg.appendRow([nowStamp, sum.vehicles.add, sum.vehicles.update, sum.vehicles.open, sum.estimates.add + sum.estimates.update, sum.costs.add,
+    sum.invoices.add + sum.invoices.update, sum.payments.add,
+    sum.vehicles.skip + sum.estimates.skip + sum.costs.skip + sum.invoices.skip + sum.payments.skip,
+    sum.vehicles.error + sum.estimates.error + sum.costs.error + sum.invoices.error + sum.payments.error]);
+  return out;
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// NIGHTLY BACKUP — a dated copy of the whole Google Sheet goes into a Drive
+// folder, older copies are deleted after "Backup Keep Days" (default 90), and
+// the workbook is emailed (as .xlsx) to "Backup Emails" (default: Management
+// Emails). Runs from a daily trigger (setupBackupTrigger) and from the
+// "Back up now" button on the Backlog Import page.
+// Config sheet settings (all optional): Backup Emails, Backup Keep Days, Backup Hour.
+// ═══════════════════════════════════════════════════════════════════════
+function backupFolder_(wn) {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('BACKUP_FOLDER_ID');
+  if (id) { try { const f = DriveApp.getFolderById(id); if (!f.isTrashed()) return f; } catch (ignore) {} }
+  const name = 'TTW Backups - ' + wn;
+  const it = DriveApp.getFoldersByName(name);
+  const f = it.hasNext() ? it.next() : DriveApp.createFolder(name);
+  props.setProperty('BACKUP_FOLDER_ID', f.getId());
+  return f;
+}
+
+function runBackup_(manual) {
+  const cfg = getConfig();
+  const wn = cfg['Workshop Name'] || 'Workshop';
+  const tz = Session.getScriptTimeZone();
+  const keep = Math.max(7, parseInt(cfg['Backup Keep Days'] || '90', 10) || 90);
+  const now = new Date();
+  const prefix = wn + ' backup ';
+  const name = prefix + Utilities.formatDate(now, tz, 'yyyy-MM-dd HHmm');
+  const res = { at: Utilities.formatDate(now, tz, 'yyyy-MM-dd HH:mm'), manual: !!manual, name: name, pruned: 0, emailed: false, attached: false };
+  const folder = backupFolder_(wn);
+  const copy = DriveApp.getFileById(getSheetId_()).makeCopy(name, folder);
+  res.url = copy.getUrl(); res.folderUrl = folder.getUrl();
+
+  // delete copies older than the retention window (only files that carry our own name prefix)
+  const cutoff = Utilities.formatDate(new Date(now.getTime() - keep * 24 * 3600 * 1000), tz, 'yyyy-MM-dd');
+  const files = folder.getFiles();
+  while (files.hasNext()) {
+    const f = files.next(), nm = f.getName();
+    if (nm.indexOf(prefix) !== 0) continue;
+    const m = nm.match(/(\d{4}-\d{2}-\d{2})/);
+    if (m && m[1] < cutoff) { f.setTrashed(true); res.pruned++; }
+  }
+
+  const to = (cfg['Backup Emails'] || cfg['Management Emails'] || '').split(',').map(e => e.trim()).filter(Boolean);
+  if (to.length) {
+    let blob = null;
+    try {
+      const r = UrlFetchApp.fetch('https://docs.google.com/spreadsheets/d/' + getSheetId_() + '/export?format=xlsx',
+        { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+      if (r.getResponseCode() === 200) { blob = r.getBlob().setName(name + '.xlsx'); }
+    } catch (ignore) {}
+    const attach = blob && blob.getBytes().length < 20 * 1024 * 1024;
+    MailApp.sendEmail({
+      to: to.join(','), subject: wn + ' — ' + (manual ? 'manual' : 'nightly') + ' backup ' + Utilities.formatDate(now, tz, 'yyyy-MM-dd'),
+      htmlBody: '<p>A backup of the ' + wn + ' workshop sheet was saved.</p>' +
+        '<p><a href="' + res.url + '">Open the Drive copy</a> · <a href="' + res.folderUrl + '">Backup folder</a> (copies older than ' + keep + ' days are deleted automatically).</p>' +
+        '<p>' + (attach ? 'The workbook is attached as an Excel file.' : 'The workbook was too large to attach — use the Drive copy.') + '</p>',
+      attachments: attach ? [blob] : []
+    });
+    res.emailed = true; res.attached = !!attach;
+  }
+  PropertiesService.getScriptProperties().setProperty('ttw_last_backup', JSON.stringify(res));
+  return res;
+}
+
+function nightlyBackup() {
+  try { runBackup_(false); }
+  catch (err) {
+    console.error('nightlyBackup failed:', err);
+    try {
+      const cfg = getConfig();
+      const to = (cfg['Backup Emails'] || cfg['Management Emails'] || '').split(',').map(e => e.trim()).filter(Boolean);
+      if (to.length) MailApp.sendEmail({ to: to.join(','), subject: (cfg['Workshop Name'] || 'Workshop') + ' — BACKUP FAILED',
+        body: 'The nightly backup did not complete: ' + err + '\n\nOpen the Apps Script project (write script) and run nightlyBackup once to see the error, or re-run setupBackupTrigger.' });
+    } catch (ignore) {}
+  }
+}
+
+// Run once from the Apps Script editor: grants Drive/Email access, sets the nightly trigger, and takes a first backup.
+function setupBackupTrigger() {
+  ScriptApp.getProjectTriggers().forEach(t => { if (t.getHandlerFunction() === 'nightlyBackup') ScriptApp.deleteTrigger(t); });
+  const hour = Math.min(23, Math.max(0, parseInt(getConfig()['Backup Hour'] || '23', 10) || 23));
+  ScriptApp.newTrigger('nightlyBackup').timeBased().everyDays(1).atHour(hour).create();
+  const r = runBackup_(true);
+  Logger.log('Nightly backup set for ' + hour + ':00. First copy: ' + r.url);
+  return r;
 }

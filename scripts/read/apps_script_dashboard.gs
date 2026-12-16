@@ -570,6 +570,7 @@ function doGet(e) {
       case 'vehicle':      return corsResponse({ ok:true, data: getVehicleHistory(ss, params.reg||'') });
       case 'vehicle_finance':        return corsResponse({ ok:true, data: getVehicleFinance_(ss, params.reg||'') });
       case 'vehicle_finance_search': return corsResponse({ ok:true, data: searchFinanceVehicles_(ss, params.q||'') });
+      case 'backlog_export': return corsResponse({ ok:true, data: getBacklogExport_(ss) });
       case 'custodian_performance': return corsResponse({ ok:true, data: getCustodianPerformance(ss) });
       case 'attendance':   return corsResponse({ ok:true, data: getAttendanceData(ss) });
       case 'all':          return corsResponse({ ok:true, data: getAllData(ss) });
@@ -1667,4 +1668,44 @@ function getOpenCars_(days, meta) {
   meta.fromIncoming = fromIncoming;
   meta.total = out.length;
   return out;
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// BACKLOG EXPORT — the five data tabs in the same column layout as the
+// "Vehicle Backlog Template" (dates as yyyy-mm-dd text), so an export can be
+// kept as a backup and loaded again through the Backlog Import page.
+// ═══════════════════════════════════════════════════════════════════════
+function getBacklogExport_(ss) {
+  const tz = Session.getScriptTimeZone();
+  const pad = n => (n < 10 ? '0' : '') + n;
+  const cell = (v, kind) => {
+    if (v === null || v === undefined) return '';
+    if (v instanceof Date) {
+      if (kind === 'time')  return Utilities.formatDate(v, tz, 'HH:mm');
+      if (kind === 'stamp') return Utilities.formatDate(v, tz, 'yyyy-MM-dd HH:mm');
+      return Utilities.formatDate(v, tz, 'yyyy-MM-dd');
+    }
+    return v.toString();
+  };
+  const grab = (name, width, kinds) => {
+    const ws = ss.getSheetByName(name);
+    if (!ws || ws.getLastRow() < 2) return [];
+    let vals = ws.getDataRange().getValues();
+    let h = 0;
+    // header row: first row whose first cell is "Reg #" (title rows are skipped)
+    while (h < Math.min(3, vals.length) && (vals[h][0] || '').toString().trim() !== 'Reg #') h++;
+    if (h >= Math.min(3, vals.length)) h = 0;
+    return vals.slice(h + 1).filter(r => (r[0] || '').toString().trim()).map(r => {
+      const o = [];
+      for (let i = 0; i < width; i++) o.push(cell(r[i], kinds[i]));
+      return o;
+    });
+  };
+  return {
+    vehicles:  grab('Vehicle History', 12, { 11: 'stamp' }),
+    estimates: grab('Job Costing', 4, { 3: 'stamp' }),
+    costs:     grab('Cost Entries', 8, { 6: 'date', 7: 'time' }),
+    invoices:  grab('Revenue', 5, { 4: 'stamp' }),
+    payments:  grab('Payments', 8, { 6: 'date', 7: 'time' })
+  };
 }

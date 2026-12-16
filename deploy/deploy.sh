@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Push the Apps Script code to ONE environment and update its web-app deployment.
+#   ./deploy/deploy.sh staging            both scripts to staging
+#   ./deploy/deploy.sh prod               both scripts to production (must be on a clean, up-to-date main)
+#   ./deploy/deploy.sh staging write      only the write script (or: read)
+# Needs: clasp (logged in), node, git.  Ids live in deploy/environments.json.
+set -euo pipefail
+
+ENV="${1:-}"; WHICH="${2:-all}"
+case "$ENV" in staging|prod) ;; *) echo "Usage: $0 staging|prod [read|write|all]"; exit 1;; esac
+case "$WHICH" in read|write|all) ;; *) echo "Usage: $0 staging|prod [read|write|all]"; exit 1;; esac
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+CFG="$ROOT/deploy/environments.json"
+cd "$ROOT"
+
+getid() { node -e "const c=require('$CFG');const v=c['$ENV']['$1']['$2'];if(!v||/^PUT_/.test(v)){console.error('deploy/environments.json: $ENV.$1.$2 is not filled in');process.exit(2)}console.log(v)"; }
+
+SHA="$(git rev-parse --short HEAD)"; BRANCH="$(git rev-parse --abbrev-ref HEAD)"
+if [ "$ENV" = "prod" ]; then
+  if [ "$BRANCH" != "main" ]; then echo "Production deploys only from main (you are on $BRANCH)."; exit 1; fi
+  if [ -n "$(git status --porcelain)" ]; then echo "Working tree is not clean. Commit or stash first."; exit 1; fi
+  git fetch -q origin main
+  if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then echo "main is not the same as origin/main. Run: git pull origin main"; exit 1; fi
+  echo "About to deploy $SHA to PRODUCTION ($WHICH)."; read -r -p "Type 'prod' to continue: " a; [ "$a" = "prod" ] || { echo "Cancelled."; exit 1; }
+fi
+
+deploy_one() {   # $1 = read|write
+  local part="$1" dir="$ROOT/scripts/$1" sid did
+  sid="$(getid "$part" scriptId)"; did="$(getid "$part" deploymentId)"
+  echo "== $ENV / $part: script ${sid:0:8}…  deployment ${did:0:8}…"
+  cd "$dir"
+  [ -f .clasp.json ] && cp .clasp.json .clasp.json.keep
+  trap 'cd "'"$dir"'"; if [ -f .clasp.json.keep ]; then mv -f .clasp.json.keep .clasp.json; else rm -f .clasp.json; fi' RETURN
+  printf '{"scriptId":"%s","rootDir":"."}\n' "$sid" > .clasp.json
+  clasp push -f
+  clasp deploy -i "$did" -d "$ENV $SHA $(date +%Y-%m-%d_%H:%M)"
+  cd "$ROOT"
+}
+
+[ "$WHICH" = "read"  ] || [ "$WHICH" = "all" ] && deploy_one read
+[ "$WHICH" = "write" ] || [ "$WHICH" = "all" ] && deploy_one write
+echo "Done: $SHA deployed to $ENV."
+if [ "$ENV" = "staging" ]; then echo "Next: test on the staging address, then: git checkout main && git merge staging && git push && ./deploy/deploy.sh prod"; fi

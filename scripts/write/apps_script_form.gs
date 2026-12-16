@@ -31,7 +31,8 @@ function getConfig() {
     'Senior Management WhatsApp','HR PIN','Ops WhatsApp Group Link',
     'Currency Symbol','Country Dialing Code','Work Day Start','Work Day End',
     'Working Days','Senior Chargehand Role',
-    'Backup Emails','Backup Keep Days','Backup Hour'
+    'Backup Emails','Backup Keep Days','Backup Hour',
+    'Environment','Test Email'
   ];
 
   data.forEach(row => {
@@ -1474,7 +1475,7 @@ This is an automated report from ${wn} Vehicle Journey Management System.`;
 
   const allRecipients = [...new Set([...mgmtEmails, ...opsEmails])];
   allRecipients.forEach(email => {
-    try { MailApp.sendEmail(email, subject, body); } catch(err) { console.error('Email failed:', email, err); }
+    try { sendMail_({ to: email, subject: subject, body: body }); } catch(err) { console.error('Email failed:', email, err); }
   });
 }
 
@@ -1964,7 +1965,7 @@ function backlogImport_(ss, data) {
 // "Back up now" button on the Backlog Import page.
 // Config sheet settings (all optional): Backup Emails, Backup Keep Days, Backup Hour.
 // ═══════════════════════════════════════════════════════════════════════
-function backupFolder_(wn) {
+function backupFolder_(wn) {   // wn already carries the [STAGING] tag on a staging sheet
   const props = PropertiesService.getScriptProperties();
   const id = props.getProperty('BACKUP_FOLDER_ID');
   if (id) { try { const f = DriveApp.getFolderById(id); if (!f.isTrashed()) return f; } catch (ignore) {} }
@@ -1977,7 +1978,7 @@ function backupFolder_(wn) {
 
 function runBackup_(manual) {
   const cfg = getConfig();
-  const wn = cfg['Workshop Name'] || 'Workshop';
+  const wn = (cfg['Workshop Name'] || 'Workshop') + (isStaging_() ? ' [STAGING]' : '');
   const tz = Session.getScriptTimeZone();
   const keep = Math.max(7, parseInt(cfg['Backup Keep Days'] || '90', 10) || 90);
   const now = new Date();
@@ -2007,7 +2008,7 @@ function runBackup_(manual) {
       if (r.getResponseCode() === 200) { blob = r.getBlob().setName(name + '.xlsx'); }
     } catch (ignore) {}
     const attach = blob && blob.getBytes().length < 20 * 1024 * 1024;
-    MailApp.sendEmail({
+    sendMail_({
       to: to.join(','), subject: wn + ' — ' + (manual ? 'manual' : 'nightly') + ' backup ' + Utilities.formatDate(now, tz, 'yyyy-MM-dd'),
       htmlBody: '<p>A backup of the ' + wn + ' workshop sheet was saved.</p>' +
         '<p><a href="' + res.url + '">Open the Drive copy</a> · <a href="' + res.folderUrl + '">Backup folder</a> (copies older than ' + keep + ' days are deleted automatically).</p>' +
@@ -2027,7 +2028,7 @@ function nightlyBackup() {
     try {
       const cfg = getConfig();
       const to = (cfg['Backup Emails'] || cfg['Management Emails'] || '').split(',').map(e => e.trim()).filter(Boolean);
-      if (to.length) MailApp.sendEmail({ to: to.join(','), subject: (cfg['Workshop Name'] || 'Workshop') + ' — BACKUP FAILED',
+      if (to.length) sendMail_({ to: to.join(','), subject: (cfg['Workshop Name'] || 'Workshop') + ' — BACKUP FAILED',
         body: 'The nightly backup did not complete: ' + err + '\n\nOpen the Apps Script project (write script) and run nightlyBackup once to see the error, or re-run setupBackupTrigger.' });
     } catch (ignore) {}
   }
@@ -2041,4 +2042,62 @@ function setupBackupTrigger() {
   const r = runBackup_(true);
   Logger.log('Nightly backup set for ' + hour + ':00. First copy: ' + r.url);
   return r;
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// STAGING SAFETY — set Config "Environment" = staging on a practice copy of
+// the sheet. All email then goes only to Config "Test Email" (or is dropped if
+// that is blank), subjects get a [STAGING] prefix, backups use their own folder
+// name, and stagingAnonymise() can scrub phone numbers copied from production.
+// ═══════════════════════════════════════════════════════════════════════
+function isStaging_() { return /^stag/i.test((getConfig()['Environment'] || '').toString().trim()); }
+
+// Every email in the system goes through here.
+function sendMail_(opts) {
+  if (isStaging_()) {
+    const cfg = getConfig();
+    const test = (cfg['Test Email'] || '').toString().trim();
+    if (!test) { console.log('STAGING: email not sent (set "Test Email" in Config):', opts.subject); return; }
+    const o = {};
+    Object.keys(opts).forEach(k => { if (k !== 'cc' && k !== 'bcc') o[k] = opts[k]; });
+    const was = (opts.to || '').toString();
+    o.to = test;
+    o.subject = '[STAGING] ' + (opts.subject || '');
+    if (o.htmlBody) o.htmlBody = '<p><i>Staging copy — would have gone to: ' + was + '</i></p>' + o.htmlBody;
+    else o.body = 'Staging copy — would have gone to: ' + was + '\n\n' + (o.body || '');
+    MailApp.sendEmail(o);
+    return;
+  }
+  MailApp.sendEmail(opts);
+}
+
+// Run once on the STAGING script after copying production data. Refuses to run unless Config says Environment = staging.
+function stagingAnonymise() {
+  if (!isStaging_()) throw new Error('Not a staging sheet: set Config "Environment" to staging first.');
+  const ss = getSheet(), fake = '0770000000';
+  let cells = 0;
+  ss.getSheets().forEach(ws => {
+    const lr = ws.getLastRow(), lc = ws.getLastColumn();
+    if (lr < 2 || lc < 1) return;
+    const vals = ws.getDataRange().getValues();
+    // header row = first of the first 3 rows that holds a recognisable heading
+    let h = 0; for (let i = 0; i < Math.min(3, vals.length); i++) { if (vals[i].some(c => /phone|whatsapp|payload|reg #/i.test((c || '').toString()))) { h = i; break; } }
+    vals[h].forEach((head, c) => {
+      const t = (head || '').toString();
+      const isPhone = /phone/i.test(t), isLink = /whatsapp link/i.test(t), isPayload = /^payload/i.test(t);
+      if (!isPhone && !isLink && !isPayload) return;
+      const rng = ws.getRange(h + 2, c + 1, vals.length - h - 1, 1);
+      const col = rng.getValues().map(r => {
+        const v = r[0]; if (v === '' || v === null) return [v];
+        cells++;
+        if (isPhone) return [fake];
+        if (isLink) return [''];
+        return [v.toString().replace(/("(?:ownerPhone|phone)"\s*:\s*")[^"]*(")/g, '$1' + fake + '$2')];
+      });
+      if (isPhone) rng.setNumberFormat('@');
+      rng.setValues(col);
+    });
+  });
+  Logger.log('Scrubbed ' + cells + ' cells. Also change every PIN in the Config and Staff tabs, and check Management Emails.');
+  return cells;
 }

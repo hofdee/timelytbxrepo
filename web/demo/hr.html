@@ -290,5 +290,18 @@ function exportCsv() {
   document.body.removeChild(link);
 }
 </script>
+<script>
+/* STAGING ribbon: shown on a staging address (hostname contains "staging"), or on any device where ?env=staging was opened once (?env=prod clears it). */
+(function(){try{
+  var q=new URLSearchParams(location.search).get('env');
+  if(q==='staging')localStorage.setItem('ttw_env','staging'); else if(q==='prod')localStorage.removeItem('ttw_env');
+  if(/staging/i.test(location.hostname)||localStorage.getItem('ttw_env')==='staging'){
+    var d=document.createElement('div');
+    d.textContent='STAGING \u2014 practice copy, not the live system';
+    d.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:2147483647;background:#e8710a;color:#fff;font:600 12px/1 Roboto,Arial,sans-serif;text-align:center;padding:6px 8px;pointer-events:none;letter-spacing:.3px';
+    document.body.appendChild(d); document.title='[STAGING] '+document.title;
+  }
+}catch(e){}})();
+</script>
 </body>
 </html>

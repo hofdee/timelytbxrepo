@@ -3,10 +3,12 @@
 #   ./deploy/deploy.sh staging            both scripts to staging
 #   ./deploy/deploy.sh prod               both scripts to production (must be on a clean, up-to-date main)
 #   ./deploy/deploy.sh staging write      only the write script (or: read)
+#   ./deploy/deploy.sh staging all --first   FIRST TIME ONLY: push the code, no web-app deployment yet
+#                                            (the deployment id does not exist until you create the web app in the editor)
 # Needs: clasp (logged in), node, git.  Ids live in deploy/environments.json.
 set -euo pipefail
 
-ENV="${1:-}"; WHICH="${2:-all}"
+ENV="${1:-}"; WHICH="${2:-all}"; FIRST=0; [ "${3:-}" = "--first" ] && FIRST=1
 case "$ENV" in staging|prod) ;; *) echo "Usage: $0 staging|prod [read|write|all]"; exit 1;; esac
 case "$WHICH" in read|write|all) ;; *) echo "Usage: $0 staging|prod [read|write|all]"; exit 1;; esac
 
@@ -27,14 +29,16 @@ fi
 
 deploy_one() {   # $1 = read|write
   local part="$1" dir="$ROOT/scripts/$1" sid did
-  sid="$(getid "$part" scriptId)"; did="$(getid "$part" deploymentId)"
-  echo "== $ENV / $part: script ${sid:0:8}…  deployment ${did:0:8}…"
+  sid="$(getid "$part" scriptId)"
+  if [ "$FIRST" = "1" ]; then did=""; else did="$(getid "$part" deploymentId)"; fi
+  echo "== $ENV / $part: script ${sid:0:8}…  deployment ${did:0:8}"
   cd "$dir"
   [ -f .clasp.json ] && cp .clasp.json .clasp.json.keep
   trap 'cd "'"$dir"'"; if [ -f .clasp.json.keep ]; then mv -f .clasp.json.keep .clasp.json; else rm -f .clasp.json; fi' RETURN
   printf '{"scriptId":"%s","rootDir":"."}\n' "$sid" > .clasp.json
   clasp push -f
-  clasp deploy -i "$did" -d "$ENV $SHA $(date +%Y-%m-%d_%H:%M)"
+  if [ "$FIRST" = "1" ]; then echo "Code pushed. Now create the web app deployment in the editor (Deploy > New deployment), then fill in its deployment id."; else
+    clasp deploy -i "$did" -d "$ENV $SHA $(date +%Y-%m-%d_%H:%M)"; fi
   cd "$ROOT"
 }
 

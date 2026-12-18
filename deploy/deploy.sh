@@ -5,7 +5,7 @@
 #   ./deploy/deploy.sh staging write      only the write script (or: read)
 #   ./deploy/deploy.sh staging all --first   FIRST TIME ONLY: push the code, no web-app deployment yet
 #                                            (the deployment id does not exist until you create the web app in the editor)
-# Needs: clasp (logged in), node, git.  Ids live in deploy/environments.json.
+# Needs: clasp (logged in), node, git.  Ids live in deploy/environments.local.json (git-ignored).
 set -euo pipefail
 
 ENV="${1:-}"; WHICH="${2:-all}"; FIRST=0; [ "${3:-}" = "--first" ] && FIRST=1
@@ -13,10 +13,11 @@ case "$ENV" in staging|prod) ;; *) echo "Usage: $0 staging|prod [read|write|all]
 case "$WHICH" in read|write|all) ;; *) echo "Usage: $0 staging|prod [read|write|all]"; exit 1;; esac
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-CFG="$ROOT/deploy/environments.json"
+# Real ids go in deploy/environments.local.json (git-ignored, copy of environments.json). The tracked environments.json is only the template.
+CFG="$ROOT/deploy/environments.local.json"; [ -f "$CFG" ] || CFG="$ROOT/deploy/environments.json"
 cd "$ROOT"
 
-getid() { node -e "const c=require('$CFG');const v=c['$ENV']['$1']['$2'];if(!v||/^PUT_/.test(v)){console.error('deploy/environments.json: $ENV.$1.$2 is not filled in');process.exit(2)}console.log(v)"; }
+getid() { node -e "const c=require('$CFG');const v=c['$ENV']['$1']['$2'];if(!v||/^PUT_/.test(v)){console.error('$(basename $CFG): $ENV.$1.$2 is not filled in');process.exit(2)}console.log(v)"; }
 
 SHA="$(git rev-parse --short HEAD)"; BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 if [ "$ENV" = "prod" ]; then

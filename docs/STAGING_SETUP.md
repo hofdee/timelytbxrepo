@@ -24,7 +24,7 @@ The pages keep the script links in each device's own storage (per web address), 
 2. In **both** projects: Project Settings > Script properties > add `SHEET_ID` = the id of the **staging** sheet (the long part of its address).
 3. In **both** projects: Deploy > New deployment > Web app > Execute as **Me**, access **Anyone**. Authorise when asked. In the write project, also run `setupBackupTrigger` only if you want to test backups (they go to a folder named `TTW Backups - <name> [STAGING]` and the email goes to Test Email).
 4. (If the projects are still blank, fill in the two staging `scriptId` values and run `./deploy/deploy.sh staging all --first` to push the code before creating the deployments.) Note, for each project, the **script id** (Project Settings > IDs) and the **deployment id** (the long id inside the web app link `https://script.google.com/macros/s/<DEPLOYMENT_ID>/exec`).
-5. Open `deploy/environments.json` and fill in the four staging values. Fill the four `prod` values too (your existing production scripts) so `deploy.sh prod` works. Keep the two blocks separate; mixing them up is the one mistake that matters.
+5. Copy `deploy/environments.json` to `deploy/environments.local.json` (git-ignored; the repo is public, never commit real ids) and fill in the four staging values. Fill the four `prod` values too (your existing production scripts) so `deploy.sh prod` works. Keep the two blocks separate; mixing them up is the one mistake that matters.
 6. Install and log in to clasp once (`npm i -g @google/clasp`, `clasp login`). Enable the Apps Script API at https://script.google.com/home/usersettings.
 
 Do **not** run `setupTriggers` on staging unless you are testing the daily report or survey emails (they are redirected, but they still run).

@@ -1,5 +1,5 @@
 {
-  "_help": "Fill in once. scriptId = Apps Script editor > Project Settings > IDs. deploymentId = the long id inside the web app link: https://script.google.com/macros/s/<DEPLOYMENT_ID>/exec  (Deploy > Manage deployments). Never put the production ids in the staging block or the other way round.",
+  "_help": "TEMPLATE ONLY - do not put real ids in this tracked file (the repo is public). Copy it to deploy/environments.local.json (git-ignored) and fill that in. scriptId = Apps Script editor > Project Settings > IDs. deploymentId = the long id inside the web app link: https://script.google.com/macros/s/<DEPLOYMENT_ID>/exec  (Deploy > Manage deployments). Never put the production ids in the staging block or the other way round.",
   "staging": {
     "read":  { "scriptId": "PUT_STAGING_READ_SCRIPT_ID",  "deploymentId": "PUT_STAGING_READ_DEPLOYMENT_ID" },
     "write": { "scriptId": "PUT_STAGING_WRITE_SCRIPT_ID", "deploymentId": "PUT_STAGING_WRITE_DEPLOYMENT_ID" }

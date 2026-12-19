@@ -87,7 +87,7 @@ function seedWorkbook(TEMPLATE, BACK) {
       (signoffs[cur] = signoffs[cur] || {})[cs.signoffs[0]] = { name: nameOfRole(cs.signoffs[0]), time: '10:05', day: dayStr(D), mode: 'online' };
     }
     const v = {
-      id: 1, reg: spec.reg, ownerName: spec.owner, ownerPhone: '0771000' + spec.reg.slice(-3), jobType: spec.job, stages,
+      id: 1, reg: spec.reg, ownerName: spec.owner, ownerPhone: '0771000' + spec.reg.slice(-3), ownerEmail: spec.owner.toLowerCase().replace(/[^a-z]/g, '') + '@example.com', jobType: spec.job, stages,
       isRework: !!spec.rework, reworkComplaint: spec.rework ? spec.rework.complaint : '', reworkSections: spec.rework ? spec.rework.sections : [],
       currentStageId: cur, job: spec.desc, custodian: stageCust[cur] || '', estimate: stageEst[cur] || '', timeSpent: '',
       stageEstimates: stageEst, stageCustodians: stageCust, statusLog: log, onHold: false, onHoldLog: [], signoffs, collapsed: true, prevVisits: []
@@ -109,7 +109,7 @@ function seedWorkbook(TEMPLATE, BACK) {
   for (let D = startDay; D <= 0; D++) {
     const vehicles = CARS.filter(c => c.start <= D && (c.collect == null || c.collect >= D)).map(c => vehicleAt(c, D));
     const date = dayStr(D);
-    const payload = { day_id: date.replace(/-/g, '') + '_' + btoa(date).slice(0, 6), date, staff: 'Full', is_final: D < 0, vehicles, attendance: attendanceFor(D), comments: D === 0 ? '' : 'Normal day.', submitted_at: stamp(D, '17:00').toISOString() };
+    const payload = { day_id: date.replace(/-/g, '') + '_' + btoa(date).slice(0, 6), date, staff: 'Full', is_final: D < 0, vehicles, attendance: attendanceFor(D), comments: D === 0 ? '' : 'Normal day.', submitted_at: new Date(Math.min(stamp(D, '17:00').getTime(), Date.now() - 60000)).toISOString() };   // today's seed must not look newer than a device used before 17:00 (the server would call that device's save "stale")
     PINNED_NOW = D < 0 ? stamp(D, '17:00') : null;
     const r = BACK.write.doPost({ postData: { contents: JSON.stringify(payload) }, parameter: {} });
     const j = JSON.parse(r.getContent()); if (j.status !== 'ok') console.warn('[demo seed] day', date, j);
@@ -170,7 +170,7 @@ function seedWorkbook(TEMPLATE, BACK) {
     const stages = jobById[w.job].stages.slice(), rs = stageById['reception'];
     const signoffs = { reception: {} };
     (rs.signoffs || []).forEach(role => { signoffs.reception[role] = { name: nameOfRole(role), time: '09:0' + (3 + i), day: dayStr(0), mode: 'online' }; });
-    const car = { reg: w.reg, ownerName: w.owner, ownerPhone: '0771000' + w.reg.slice(-3), customer: w.owner, phone: '0771000' + w.reg.slice(-3), jobType: w.job, stages, isRework: false, reworkComplaint: '', reworkSections: [],
+    const car = { reg: w.reg, ownerName: w.owner, ownerPhone: '0771000' + w.reg.slice(-3), customer: w.owner, phone: '0771000' + w.reg.slice(-3), ownerEmail: w.owner.toLowerCase().replace(/[^a-z]/g, '') + '@example.com', jobType: w.job, stages, isRework: false, reworkComplaint: '', reworkSections: [],
       job: w.desc, estimate: '', stageEstimates: {}, statusLog: [{ time: '09:00', day: dayStr(0), event: 'Vehicle added', stage: 'reception' }], signoffs, lastReceptionStage: 'reception' };
     PINNED_NOW = null;
     BACK.write.doPost({ parameter: {}, postData: { contents: JSON.stringify({ action: 'incoming_submit', incoming_id: w.reg.replace(/\s/g, '') + '-DEMO' + i, received_at: new Date().toISOString(), received_by: 'Customer Service, Security Officer', car }) } });

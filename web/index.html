@@ -450,6 +450,10 @@ body:not(.role-reception) .rec-only { display:none !important; }
       <div style="font-size:11px;font-weight:500;color:var(--text2);margin-bottom:4px">Owner WhatsApp number</div>
       <input type="tel" id="modalPhone" placeholder="e.g. 0771234567" style="width:100%;font-size:14px;padding:9px 12px;border:1px solid #dadce0;border-radius:6px;outline:none">
     </div>
+    <div style="margin-bottom:14px">
+      <div style="font-size:11px;font-weight:500;color:var(--text2);margin-bottom:4px">Owner email <span style="font-weight:400">(optional — for emailing updates)</span></div>
+      <input type="email" id="modalEmail" placeholder="e.g. john@example.com" autocapitalize="off" autocomplete="off" style="width:100%;font-size:14px;padding:9px 12px;border:1px solid #dadce0;border-radius:6px;outline:none">
+    </div>
     <!-- REWORK EXTRA FIELDS — shown only when Rework selected -->
     <div id="reworkFields" style="display:none;background:#fff8f8;border:1px solid #f5c6c6;border-radius:8px;padding:12px;margin-bottom:12px">
       <div style="font-size:12px;font-weight:600;color:#c0392b;margin-bottom:10px">⚠ Rework — Customer Complaint Details</div>
@@ -855,6 +859,7 @@ function openAddCarModal() {
   document.getElementById('modalReg').value = '';
   document.getElementById('modalOwner').value = '';
   document.getElementById('modalPhone').value = '';
+  document.getElementById('modalEmail').value = '';
   document.getElementById('customStageWrap').style.display = 'none';
   // Render job type buttons
   const list = document.getElementById('jobTypeList');
@@ -953,6 +958,8 @@ function commitAddCar(jtId) {
   const reg   = (document.getElementById('modalReg').value || '').trim().toUpperCase();
   const owner = document.getElementById('modalOwner').value.trim();
   const phone = document.getElementById('modalPhone').value.trim();
+  const email = document.getElementById('modalEmail').value.trim();
+  if (email && !isEmailOk(email)) { showToast('That email address does not look right'); return; }
   if (!reg) { showToast('Enter a registration number first'); return; }
 
   let stages;
@@ -987,7 +994,7 @@ function commitAddCar(jtId) {
     : 'Vehicle added — ' + (JOB_TYPES.find(j=>j.id===jtId)||{name:jtId}).name;
 
   cars.push({
-    id, reg, ownerName: owner, ownerPhone: phone,
+    id, reg, ownerName: owner, ownerPhone: phone, ownerEmail: email,
     jobType: jtId, stages, isRework,
     reworkComplaint, reworkSections,
     currentStageId: stages[0],
@@ -1448,6 +1455,9 @@ function renderCarCard(c, i) {
         <div class="car-field"><div class="car-label">Job / work description</div><input class="car-input" type="text" value="${c.job||''}" placeholder="Describe the work" oninput="updCar(${c.id},'job',this.value)"></div>
       </div>
       <div class="car-row">
+        <div class="car-field"><div class="car-label">Owner email (optional)</div><input class="car-input" type="email" autocapitalize="off" value="${escAttr(c.ownerEmail||'')}" placeholder="name@example.com" oninput="updCar(${c.id},'ownerEmail',this.value)" onchange="emailFieldDone(${c.id})"></div>
+      </div>
+      <div class="car-row">
         <div class="car-field"><div class="car-label">Custodian</div><select class="car-select" onchange="updCar(${c.id},'custodian',this.value)">${custodianOptionsHtml(c)}</select></div>
         <div class="car-field"><div class="car-label">Estimate (hrs)</div><input class="car-input" type="number" min="0" step="0.5" value="${c.estimate||''}" placeholder="0.0" oninput="updCar(${c.id},'estimate',this.value)"></div>
       </div>
@@ -1642,6 +1652,55 @@ function renderStageDetail(c) {
   return html;
 }
 
+// ── Email the customer (same wording as the WhatsApp message; the server builds and sends it) ──
+const mailSVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 7l-10 6L2 7"/></svg>';
+function isEmailOk(v) { return /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]{2,}$/.test((v || '').trim()); }
+function escAttr(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
+function emailKind(templateKey) { return templateKey === 'rework' ? 'rework' : templateKey === 'onhold' ? 'hold' : templateKey === 'onhold_resolved' ? 'resume' : 'stage'; }
+function emailSentKey(templateKey) { return emailKind(templateKey) + ':' + (emailKind(templateKey) === 'stage' ? templateKey : ''); }
+function renderEmailButton(c, templateKey) {
+  const k = emailSentKey(templateKey);
+  const sent = c.emailsSent && c.emailsSent[k];
+  if (!isEmailOk(c.ownerEmail)) {
+    return '<div style="font-size:11px;color:#5f6368;padding:6px 2px">No customer email on file — add it under \u201cOwner email\u201d above to email this update.</div>';
+  }
+  const label = sent ? '\u2713 Emailed ' + sent + ' \u2014 send again' : 'Email customer \u2014 ' + escAttr(c.ownerEmail);
+  return `<button class="wa-btn" id="mailbtn_${c.id}_${k.replace(/[^a-z0-9]/gi,'_')}" style="background:${sent ? '#5f6368' : '#1a73e8'}" onclick="emailCustomer(${c.id},'${templateKey}')">${mailSVG} ${label}</button>`;
+}
+function emailFieldDone(id) { renderCars(); }
+async function emailCustomer(id, templateKey) {
+  const c = cars.find(x => x.id === id); if (!c) return;
+  const url = localStorage.getItem('ttw_sheetUrl');
+  if (!url) { showToast('No Sheets URL — open settings'); return; }
+  if (!isEmailOk(c.ownerEmail)) { showToast('Add a valid customer email first'); return; }
+  const kind = emailKind(templateKey), k = emailSentKey(templateKey);
+  const already = c.emailsSent && c.emailsSent[k];
+  if (already && !confirm('This customer was already emailed at ' + already + '. Send it again?')) return;
+  const btn = document.getElementById('mailbtn_' + id + '_' + k.replace(/[^a-z0-9]/gi, '_'));
+  if (btn) { btn.disabled = true; btn.style.opacity = '.6'; }
+  const payload = {
+    action: 'send_customer_email', token: localStorage.getItem('ttw_formToken') || 'TTW2024',
+    reg: c.reg, owner: c.ownerName || '', job: c.job || '', kind, stage: kind === 'stage' ? templateKey : '',
+    holdLabel: kind === 'hold' ? holdDurationLabel(c.holdEstimateRaw) : '', to: c.ownerEmail.trim(),
+    date: _d(), sent_by: getStaff(), resend: !!already
+  };
+  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 60000);
+  try {
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload), signal: ctl.signal });
+    const j = await res.json();
+    if (j && j.status === 'ok') {
+      if (!c.emailsSent) c.emailsSent = {};
+      c.emailsSent[k] = j.at || now8().slice(0, 5);
+      logEvent(c, 'Customer emailed (' + (kind === 'stage' ? 'stage update' : kind === 'hold' ? 'on hold' : 'work resumed') + ')');
+      showToast(j.duplicate ? 'Already emailed today at ' + j.at : '\u2713 Email sent to ' + c.ownerEmail);
+      debounceSave(); renderCars();
+    } else if (j && j.status === 'busy') { showToast('Server busy — try again in a moment'); }
+    else showToast((j && j.message) || 'Could not send the email');
+  } catch (e) {
+    showToast(e && e.name === 'AbortError' ? 'Server is slow — check before sending again' : 'No connection — email not sent');
+  } finally { clearTimeout(timer); if (btn) { btn.disabled = false; btn.style.opacity = ''; } }
+}
+
 function renderWAButtons(c, templateKey) {
   const tpl = WA_TEMPLATES[templateKey];
   if (!tpl) return '';
@@ -1654,6 +1713,7 @@ function renderWAButtons(c, templateKey) {
     const msg   = encodeURIComponent(tpl.customer(c));
     html += `<a class="wa-btn customer" href="https://wa.me/${intl}?text=${msg}" target="_blank">${waSVG} WhatsApp customer — ${c.ownerName||c.reg}</a>`;
   }
+  if (tpl.customer) html += renderEmailButton(c, templateKey);
   if (tpl.internal) {
     const opsNum = (localStorage.getItem('ttw_opsNumber')||'').replace(/[^0-9]/g,'');
     if (getOpsGroupLink()) {
@@ -2508,7 +2568,7 @@ function sendToWorkshop(id) {
   const incomingId = (c.reg.replace(/\s+/g,'') + '-' + Date.now().toString(36)).toUpperCase();
   logEvent(c, 'Sent to workshop');
   const rec = {
-    reg: c.reg, ownerName: c.ownerName || '', ownerPhone: c.ownerPhone || '',
+    reg: c.reg, ownerName: c.ownerName || '', ownerPhone: c.ownerPhone || '', ownerEmail: c.ownerEmail || '',
     customer: c.ownerName || '', phone: c.ownerPhone || '',
     jobType: c.jobType, stages: c.stages, isRework: !!c.isRework,
     reworkComplaint: c.reworkComplaint || '', reworkSections: c.reworkSections || [],
@@ -2624,7 +2684,7 @@ function acceptIncoming(incomingId) {
   const log = (r.statusLog || []).slice();
   log.push({ time: now8(), day, event: 'Accepted by workshop from reception', stage: first });
   cars.push({
-    id, reg: r.reg, ownerName: r.ownerName || '', ownerPhone: r.ownerPhone || '',
+    id, reg: r.reg, ownerName: r.ownerName || '', ownerPhone: r.ownerPhone || '', ownerEmail: r.ownerEmail || '',
     jobType: r.jobType, stages, isRework: !!r.isRework,
     reworkComplaint: r.reworkComplaint || '', reworkSections: r.reworkSections || [],
     currentStageId: first, job: r.job || '', custodian: '', estimate: r.estimate || '', timeSpent: '',
@@ -2669,7 +2729,7 @@ async function pullOpenCars(manual) {
       if (!(x.stages || []).length || !x.stages.every(id => ALL_STAGES.some(s => s.id === id))) return;
       have.add(k);
       cars.push({
-        id: ++cid, reg: x.reg, ownerName: x.ownerName || '', ownerPhone: x.ownerPhone || '',
+        id: ++cid, reg: x.reg, ownerName: x.ownerName || '', ownerPhone: x.ownerPhone || '', ownerEmail: x.ownerEmail || '',
         jobType: x.jobType, stages: x.stages, isRework: !!x.isRework,
         reworkComplaint: x.reworkComplaint || '', reworkSections: x.reworkSections || [],
         currentStageId: x.currentStageId, job: x.job || '', custodian: x.custodian || '', estimate: x.estimate || '', timeSpent: '',

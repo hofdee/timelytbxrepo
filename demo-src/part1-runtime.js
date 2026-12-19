@@ -127,7 +127,7 @@ function makeRuntime(DateImpl) {
     },
     ContentService: { MimeType: { JSON: 'JSON', TEXT: 'TEXT' }, createTextOutput: s => ({ content: String(s), setMimeType() { return this; }, getContent() { return this.content; } }) },
     Session: { getScriptTimeZone: () => TZ, getActiveUser: () => ({ getEmail: () => 'demo@example.com' }) },
-    MailApp: { sendEmail: (...a) => { (window.__demoMail = window.__demoMail || []).push(a); } },
+    MailApp: { sendEmail: (...a) => { (window.__demoMail = window.__demoMail || []).push(a); }, getRemainingDailyQuota: () => 100 },
     ScriptApp: { newTrigger: () => chain(), getProjectTriggers: () => [], deleteTrigger() {} },
     Logger: { log: (...a) => console.debug('[demo]', ...a) },
     Date: DateImpl

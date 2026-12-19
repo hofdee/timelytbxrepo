@@ -1562,7 +1562,7 @@ function getOpenCars_(days, meta) {
     const job = jobById[jt];
     if (job && job.stages && job.stages.length && job.stages[job.stages.length - 1] === stage) return; // journey finished
     cand[reg] = { reg: (r[vh.idx['reg #']] || '').toString(), ownerName: (r[vh.idx['owner name']] || '').toString(),
-      ownerPhone: (r[vh.idx['owner phone']] || '').toString(), jobType: jt, currentStageId: stage,
+      ownerPhone: (r[vh.idx['owner phone']] || '').toString(), ownerEmail: (r[vh.idx['owner email']] || '').toString(), jobType: jt, currentStageId: stage,
       job: (r[vh.idx['last job description']] || '').toString(), lastSeen: last,
       stages: (job && job.stages && !job.rework && !job.custom) ? job.stages.slice() : null, fixedStages: (job && job.stages) ? job.stages.slice() : [],
       isRework: !!(job && job.rework), approx: false,
@@ -1702,7 +1702,7 @@ function getBacklogExport_(ss) {
     });
   };
   return {
-    vehicles:  grab('Vehicle History', 12, { 11: 'stamp' }),
+    vehicles:  grab('Vehicle History', 15, { 11: 'stamp' }).map(r => r.slice(0, 12).concat([r[14]])),
     estimates: grab('Job Costing', 4, { 3: 'stamp' }),
     costs:     grab('Cost Entries', 8, { 6: 'date', 7: 'time' }),
     invoices:  grab('Revenue', 5, { 4: 'stamp' }),

@@ -121,7 +121,7 @@ $('readUrl').value  = store.get('ttw_dashUrl');
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 // Column layout of the template (same order as the system tabs)
-const V_COLS = ['reg','owner','phone','visits','reworks','firstSeen','lastSeen','jobType','stage','job','collected','collectedAt',
+const V_COLS = ['reg','owner','phone','visits','reworks','firstSeen','lastSeen','jobType','stage','job','collected','collectedAt','email',
   'received','curStage','custodian','estHours','onHold','holdWhy','rework','complaint','sections','billing','charged','notes'];
 const SHEETS = [
   { name:'Vehicles',     key:'vehicles',  cols:V_COLS },
@@ -131,7 +131,7 @@ const SHEETS = [
   { name:'Payments',     key:'payments',  cols:['reg','amount','method','reference','by','role','date','time'] }
 ];
 const EXPORT_HEADERS = {
-  vehicles:['Reg #','Owner Name','Owner Phone','Total Visits','Rework Count','First Seen (yyyy-mm-dd)','Last Seen (yyyy-mm-dd)','Last Job Type','Last Stage Reached','Last Job Description','Collected (Yes / No)','Collected At (date, optional time)'],
+  vehicles:['Reg #','Owner Name','Owner Phone','Total Visits','Rework Count','First Seen (yyyy-mm-dd)','Last Seen (yyyy-mm-dd)','Last Job Type','Last Stage Reached','Last Job Description','Collected (Yes / No)','Collected At (date, optional time)','Owner Email (optional)'],
   estimates:['Reg #','Estimate Vehicle Cost','Set By','Set At (yyyy-mm-dd hh:mm)'],
   costs:['Reg #','Category','Description','Amount','Entered By','Role','Date (yyyy-mm-dd)','Time (hh:mm)'],
   invoices:['Reg #','Invoice Amount (total for the job)','Invoice Ref','Set By','Set At (yyyy-mm-dd hh:mm)'],

@@ -32,7 +32,7 @@ function getConfig() {
     'Currency Symbol','Country Dialing Code','Work Day Start','Work Day End',
     'Working Days','Senior Chargehand Role',
     'Backup Emails','Backup Keep Days','Backup Hour',
-    'Environment','Test Email'
+    'Environment','Test Email','Customer Emails','Reply-To Email'
   ];
 
   data.forEach(row => {
@@ -839,6 +839,11 @@ function doPost(e) {
       return reply(r);
     }
 
+    // Customer email (form token) — one email per button tap, built server-side from fixed templates
+    if (data.action === 'send_customer_email') {
+      return reply(sendCustomerEmail_(getSheet(), data));
+    }
+
     // Backlog import and backups (management PIN) — separate from the daily report
     if (data.action === 'backlog_import') {
       const r = backlogImport_(getSheet(), data);
@@ -1107,10 +1112,12 @@ function writeVehicleHistory(ss, data) {
       'Reg #','Owner Name','Owner Phone','Total Visits','Rework Count',
       'First Seen','Last Seen','Last Job Type','Last Stage Reached',
       'Last Job Description','Collected','Collected At',
-      'Lifetime Stage Events','Lifetime Sign-offs'
+      'Lifetime Stage Events','Lifetime Sign-offs','Owner Email'
     ];
     ws.appendRow(hdrs);
     formatHeaderRow(ws, 1, hdrs.length);
+  } else {
+    vhEnsureEmailHeader_(ws);
   }
 
   const allData = ws.getDataRange().getValues();
@@ -1138,7 +1145,7 @@ function writeVehicleHistory(ss, data) {
     if (reg in idxOf) {
       const i  = idxOf[reg];
       const ex = allData[i];
-      while (ex.length < 14) ex.push('');
+      while (ex.length < 15) ex.push('');
       // A day is synced many times; only the first sync of a day is a new visit.
       const lastSeen = ex[6] instanceof Date ? Utilities.formatDate(ex[6], Session.getScriptTimeZone(), 'yyyy-MM-dd') : (ex[6]||'').toString().substring(0, 10);
       const newDay   = lastSeen !== (data.date||'').toString().substring(0, 10);
@@ -1153,9 +1160,10 @@ function writeVehicleHistory(ss, data) {
         v.jobType||'', v.currentStageId||'',
         v.job||'', v.collected?'Yes':'No', v.collectedAt||'',
         mergeSegs_(prevHist, `[${data.date}] `, stageHistory, true),
-        mergeSegs_(prevSO,   `[${data.date}] `, signoffStr.join(' || '), false)
+        mergeSegs_(prevSO,   `[${data.date}] `, signoffStr.join(' || '), false),
+        (v.ownerEmail || ex[14] || '').toString().trim()
       ];
-      for (let c = 0; c < 14; c++) ex[c] = upd[c];
+      for (let c = 0; c < 15; c++) ex[c] = upd[c];
       if (minChanged < 0 || i < minChanged) minChanged = i;
       if (i > maxChanged) maxChanged = i;
     } else {
@@ -1166,17 +1174,28 @@ function writeVehicleHistory(ss, data) {
         v.jobType||'', v.currentStageId||'',
         v.job||'', v.collected?'Yes':'No', v.collectedAt||'',
         mergeSegs_('', `[${data.date}] `, stageHistory, true),
-        mergeSegs_('', `[${data.date}] `, signoffStr.join(' || '), false)
+        mergeSegs_('', `[${data.date}] `, signoffStr.join(' || '), false),
+        (v.ownerEmail || '').toString().trim()
       ]);
     }
   });
 
   // One write for the span of updated rows, one write for all new rows
   if (minChanged > 0) {
-    const block = allData.slice(minChanged, maxChanged + 1).map(r => r.slice(0, 14));
-    ws.getRange(minChanged + 1, 1, block.length, 14).setValues(block);
+    const block = allData.slice(minChanged, maxChanged + 1).map(r => { const o = r.slice(0, 15); while (o.length < 15) o.push(''); return o; });
+    ws.getRange(minChanged + 1, 1, block.length, 15).setValues(block);
   }
   appendRows_(ws, newRows);
+}
+
+// Older sheets have no "Owner Email" column (O). Add its heading on the heading row
+// (row 1, or row 2 when a title row sits above it).
+function vhEnsureEmailHeader_(ws) {
+  if (ws.getMaxColumns() < 15) ws.insertColumnsAfter(ws.getMaxColumns(), 15 - ws.getMaxColumns());
+  const top = ws.getRange(1, 1, Math.min(3, ws.getMaxRows()), 15).getValues();
+  let h = 0;
+  for (let i = 0; i < top.length; i++) { if ((top[i][0] || '').toString().trim() === 'Reg #') { h = i; break; } }
+  if (!(top[h][14] || '').toString().trim()) ws.getRange(h + 1, 15).setValue('Owner Email').setFontWeight('bold').setBackground('#1A3C5E').setFontColor('#ffffff');
 }
 
 // A Vehicle History "lifetime" cell is a list of per-day entries joined by ' ||| ', each starting
@@ -1764,6 +1783,8 @@ function backlogImport_(ss, data) {
     let visits = bl_num_(v.visits), reworks = bl_num_(v.reworks);
     if (bl_S_(v.visits) && visits === null) err('Total Visits must be a number');
     if (bl_S_(v.reworks) && reworks === null) err('Rework Count must be a number');
+    const email = bl_S_(v.email);
+    if (email && !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]{2,}$/.test(email)) err('Owner Email "' + email + '" does not look like an email address');
     const hold = bl_yn_(v.onHold);
     if (hold === null) err('On Hold? must be Yes or No');
     const est = bl_S_(v.estHours);
@@ -1775,7 +1796,7 @@ function backlogImport_(ss, data) {
     if (open && !received) issue('Vehicles', row, 'warn', 'Date Received is blank — today is used');
     planV.push({
       row: row, key: key, exists: exists, idx: vhIdx[key], open: open, reg: regRaw,
-      owner: bl_S_(v.owner), phone: bl_S_(v.phone),
+      owner: bl_S_(v.owner), phone: bl_S_(v.phone), email: email,
       visits: visits === null ? 1 : visits, reworks: reworks === null ? (rework ? 1 : 0) : reworks,
       // a car still in the workshop is "seen today" so it comes back to the foreman's list
       firstSeen: open ? (received || firstSeen || today) : (firstSeen || lastSeen || received || ''),
@@ -1882,8 +1903,10 @@ function backlogImport_(ss, data) {
   let ws = vhWs;
   if (!ws && planV.length) {
     ws = ss.insertSheet('Vehicle History');
-    const hdrs = ['Reg #','Owner Name','Owner Phone','Total Visits','Rework Count','First Seen','Last Seen','Last Job Type','Last Stage Reached','Last Job Description','Collected','Collected At','Lifetime Stage Events','Lifetime Sign-offs'];
+    const hdrs = ['Reg #','Owner Name','Owner Phone','Total Visits','Rework Count','First Seen','Last Seen','Last Job Type','Last Stage Reached','Last Job Description','Collected','Collected At','Lifetime Stage Events','Lifetime Sign-offs','Owner Email'];
     ws.appendRow(hdrs); formatHeaderRow(ws, 1, hdrs.length);
+  } else if (planV.length) {
+    vhEnsureEmailHeader_(ws);
   }
   const vhRow = p => [p.reg, p.owner, p.phone, p.visits, p.reworks, p.firstSeen, p.lastSeen, p.jobType, p.stage, p.desc, p.collected ? 'Yes' : 'No', p.collectedAt];
   planV.filter(p => p.exists).forEach(p => {
@@ -1892,6 +1915,7 @@ function backlogImport_(ss, data) {
     // keep what is already known when the template leaves a cell blank
     if (!p.owner) cur[1] = ex[1]; if (!p.phone) cur[2] = ex[2];
     ws.getRange(p.idx + 2, 1, 1, 12).setValues([cur]);
+    if (p.email) ws.getRange(p.idx + 2, 15).setValue(p.email);
   });
   const newV = planV.filter(p => !p.exists);
   if (newV.length) {
@@ -1899,7 +1923,7 @@ function backlogImport_(ss, data) {
     const need = start + newV.length - 1 - ws.getMaxRows();
     if (need > 0) ws.insertRowsAfter(ws.getMaxRows(), need);
     ws.getRange(start, 3, newV.length, 1).setNumberFormat('@');   // keep the phone's leading 0
-    appendRows_(ws, newV.map(p => vhRow(p).concat(['', ''])));
+    appendRows_(ws, newV.map(p => vhRow(p).concat(['', '', p.email])));
   }
 
   // Cars still in the workshop: events + rework details so they show on the pipeline and restore on the form
@@ -2057,7 +2081,7 @@ function sendMail_(opts) {
   if (isStaging_()) {
     const cfg = getConfig();
     const test = (cfg['Test Email'] || '').toString().trim();
-    if (!test) { console.log('STAGING: email not sent (set "Test Email" in Config):', opts.subject); return; }
+    if (!test) { console.log('STAGING: email not sent (set "Test Email" in Config):', opts.subject); return false; }
     const o = {};
     Object.keys(opts).forEach(k => { if (k !== 'cc' && k !== 'bcc') o[k] = opts[k]; });
     const was = (opts.to || '').toString();
@@ -2066,9 +2090,10 @@ function sendMail_(opts) {
     if (o.htmlBody) o.htmlBody = '<p><i>Staging copy — would have gone to: ' + was + '</i></p>' + o.htmlBody;
     else o.body = 'Staging copy — would have gone to: ' + was + '\n\n' + (o.body || '');
     MailApp.sendEmail(o);
-    return;
+    return true;
   }
   MailApp.sendEmail(opts);
+  return true;
 }
 
 // Run once on the STAGING script after copying production data. Refuses to run unless Config says Environment = staging.
@@ -2081,23 +2106,127 @@ function stagingAnonymise() {
     if (lr < 2 || lc < 1) return;
     const vals = ws.getDataRange().getValues();
     // header row = first of the first 3 rows that holds a recognisable heading
-    let h = 0; for (let i = 0; i < Math.min(3, vals.length); i++) { if (vals[i].some(c => /phone|whatsapp|payload|reg #/i.test((c || '').toString()))) { h = i; break; } }
+    let h = 0; for (let i = 0; i < Math.min(3, vals.length); i++) { if (vals[i].some(c => /phone|email|whatsapp|payload|reg #/i.test((c || '').toString()))) { h = i; break; } }
     vals[h].forEach((head, c) => {
       const t = (head || '').toString();
-      const isPhone = /phone/i.test(t), isLink = /whatsapp link/i.test(t), isPayload = /^payload/i.test(t);
-      if (!isPhone && !isLink && !isPayload) return;
+      const isPhone = /phone/i.test(t), isEmail = /e-?mail/i.test(t) && !/^to$/i.test(t), isLink = /whatsapp link/i.test(t), isPayload = /^payload/i.test(t);
+      if (!isPhone && !isEmail && !isLink && !isPayload) return;
       const rng = ws.getRange(h + 2, c + 1, vals.length - h - 1, 1);
       const col = rng.getValues().map(r => {
         const v = r[0]; if (v === '' || v === null) return [v];
         cells++;
         if (isPhone) return [fake];
+        if (isEmail) return ['customer@example.invalid'];
         if (isLink) return [''];
-        return [v.toString().replace(/("(?:ownerPhone|phone)"\s*:\s*")[^"]*(")/g, '$1' + fake + '$2')];
+        return [v.toString().replace(/("(?:ownerPhone|phone)"\s*:\s*")[^"]*(")/g, '$1' + fake + '$2').replace(/("ownerEmail"\s*:\s*")[^"]*(")/g, '$1customer@example.invalid$2')];
       });
       if (isPhone) rng.setNumberFormat('@');
       rng.setValues(col);
     });
   });
+  // Email Log: the addresses customers were emailed on production are not in a staging copy's log, but scrub the column anyway
+  const el = ss.getSheetByName('Email Log');
+  if (el && el.getLastRow() > 1) { const n = el.getLastRow() - 1; el.getRange(2, 3, n, 1).setValues(Array.from({ length: n }, () => ['customer@example.invalid'])); cells += n; }
   Logger.log('Scrubbed ' + cells + ' cells. Also change every PIN in the Config and Staff tabs, and check Management Emails.');
   return cells;
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// CUSTOMER EMAIL — the "Email customer" button next to "WhatsApp customer".
+// The form sends only: token, reg, owner, job, kind (stage|hold|resume|rework),
+// stage, holdLabel, to, sent_by. The message text is built HERE from the same
+// wording as the WhatsApp messages (stage wording = Stages sheet "Customer Message"),
+// so the form cannot be used to send free text. Limits: 3 emails per car per day,
+// Google's daily quota, optional Config switch "Customer Emails" = off.
+// Every send is written to the "Email Log" tab.
+// ═══════════════════════════════════════════════════════════════════════
+const EMAIL_LOG_HEADERS_ = ['When','Reg #','To','Kind','Stage','Subject','Sent By','Status','Key'];
+const EMAIL_PER_CAR_DAY_ = 3;
+
+function getEmailLogSheet_(ss) {
+  let ws = ss.getSheetByName('Email Log');
+  if (!ws) {
+    ws = ss.insertSheet('Email Log');
+    ws.getRange(1, 1, 1, EMAIL_LOG_HEADERS_.length).setValues([EMAIL_LOG_HEADERS_])
+      .setFontWeight('bold').setBackground('#1A3C5E').setFontColor('#ffffff');
+    ws.setFrozenRows(1);
+  }
+  return ws;
+}
+function emailClean_(v, max) { return (v === null || v === undefined ? '' : v.toString()).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().substring(0, max); }
+function emailEsc_(t) { return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function emailHtml_(text, wn, reg) {
+  const body = emailEsc_(text).replace(/\*([^*\n]+)\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
+  return '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;color:#202124;max-width:560px">' +
+    '<p>' + body + '</p>' +
+    '<hr style="border:none;border-top:1px solid #dadce0;margin:18px 0 10px">' +
+    '<p style="font-size:12px;color:#5f6368">' + emailEsc_(wn) + ' &middot; vehicle ' + emailEsc_(reg) + '</p></div>';
+}
+
+function sendCustomerEmail_(ss, data) {
+  const cfg = getConfig();
+  if (bl_S_(data.token) !== (cfg['Form Access Token'] || 'TTW2024').trim()) return { status: 'error', message: 'Invalid form token' };
+  if (/^(off|no|false|0)$/i.test(cfg['Customer Emails'] || '')) return { status: 'error', message: 'Customer emails are switched off for this workshop (Config: Customer Emails).' };
+  const to = emailClean_(data.to, 120);
+  if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]{2,}$/.test(to)) return { status: 'error', message: 'That email address does not look right.' };
+  const reg = emailClean_(data.reg, 15).toUpperCase();
+  if (!/^[A-Z0-9 \-]{2,15}$/.test(reg)) return { status: 'error', message: 'Missing or invalid registration number.' };
+  const kind = emailClean_(data.kind, 12);
+  const g = getGarageConfig_(false);
+  const wn = g.settings.name;
+  const owner = emailClean_(data.owner, 60) || 'valued customer';
+  const job = emailClean_(data.job, 120) || '—';
+  const tz = Session.getScriptTimeZone();
+  const today = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  let stageId = emailClean_(data.stage, 40), text = '';
+  if (kind === 'stage') {
+    const st = g.stages.filter(x => x.id === stageId)[0];
+    if (!st || !st.customerMsg) return { status: 'error', message: 'This stage has no customer message.' };
+    text = st.customerMsg.replace(/\{customer\}/g, owner).replace(/\{owner\}/g, owner).replace(/\{reg\}/g, reg)
+      .replace(/\{job\}/g, job).replace(/\{workshop\}/g, wn).replace(/\{stage\}/g, st.label).replace(/\{date\}/g, emailClean_(data.date, 12) || today);
+  } else if (kind === 'rework') {
+    stageId = '';
+    text = 'Hello ' + owner + ', we acknowledge receipt of your vehicle *' + reg + '* at ' + wn + ' and are attending to your concerns. Our team is working to resolve this and we will keep you updated on progress. Thank you for your patience.';
+  } else if (kind === 'hold') {
+    stageId = '';
+    const lbl = emailClean_(data.holdLabel, 60) || 'a period of time';
+    text = 'Hello ' + owner + ', we wish to advise that your vehicle *' + reg + '* at ' + wn + ' has been placed on hold awaiting the delivery of spare parts. The process should take approximately ' + lbl + ' and we will keep you posted. Thank you for doing business with us.';
+  } else if (kind === 'resume') {
+    stageId = '';
+    text = 'Hello ' + owner + ', good news! The spare parts for your vehicle *' + reg + '* at ' + wn + ' have arrived and work has resumed. We will keep you updated on progress. Thank you for your patience.';
+  } else return { status: 'error', message: 'Unknown message type.' };
+
+  const subject = wn + ': update on vehicle ' + reg;
+  const key = [reg.replace(/\s+/g, ''), kind, stageId, today].join('|');
+  const ws = getEmailLogSheet_(ss);
+  const last = ws.getLastRow();
+  const rows = last > 1 ? ws.getRange(Math.max(2, last - 999), 1, Math.min(1000, last - 1), 9).getValues() : [];
+  const dstr = v => v instanceof Date ? Utilities.formatDate(v, tz, 'yyyy-MM-dd') : (v || '').toString().substring(0, 10);
+  let perCar = 0, same = null;
+  rows.forEach(r => {
+    if (dstr(r[0]) !== today || (r[7] || '').toString().indexOf('Sent') !== 0) return;
+    if ((r[1] || '').toString().toUpperCase().replace(/\s+/g, '') === reg.replace(/\s+/g, '')) perCar++;
+    if ((r[8] || '').toString() === key) same = r;
+  });
+  if (same && !data.resend) {
+    const w = same[0] instanceof Date ? Utilities.formatDate(same[0], tz, 'HH:mm') : (same[0] || '').toString().substring(11, 16);
+    return { status: 'ok', duplicate: true, at: w };
+  }
+  if (perCar >= EMAIL_PER_CAR_DAY_) return { status: 'error', message: 'Already emailed this customer ' + EMAIL_PER_CAR_DAY_ + ' times today.' };
+  try { if (MailApp.getRemainingDailyQuota() < 1) return { status: 'error', message: 'The daily email limit has been reached. Try again tomorrow.' }; } catch (ignore) {}
+
+  const stamp = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HH:mm');
+  const by = emailClean_(data.sent_by, 40);
+  let status = 'Sent';
+  try {
+    const sent = sendMail_({ to: to, subject: subject, body: text.replace(/\*/g, ''), htmlBody: emailHtml_(text, wn, reg),
+      name: wn, replyTo: (cfg['Reply-To Email'] || '').trim() || undefined });
+    if (sent === false) status = 'Not sent (staging: no Test Email set)';
+  } catch (err) {
+    ws.appendRow([stamp, reg, to, kind, stageId, subject, by, 'Failed: ' + emailClean_(err, 120), key]);
+    return { status: 'error', message: 'The email could not be sent: ' + emailClean_(err, 120) };
+  }
+  ws.appendRow([stamp, reg, to, kind, stageId, subject, by, status, key]);
+  if (status !== 'Sent') return { status: 'error', message: status };
+  return { status: 'ok', sent: true, at: stamp.substring(11, 16) };
 }

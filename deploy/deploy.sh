@@ -16,8 +16,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # Real ids go in deploy/environments.local.json (git-ignored, copy of environments.json). The tracked environments.json is only the template.
 CFG="$ROOT/deploy/environments.local.json"; [ -f "$CFG" ] || CFG="$ROOT/deploy/environments.json"
 cd "$ROOT"
+command -v cygpath >/dev/null 2>&1 && CFG="$(cygpath -m "$CFG")"
 
-getid() { node -e "const c=require('$CFG');const v=c['$ENV']['$1']['$2'];if(!v||/^PUT_/.test(v)){console.error('$(basename $CFG): $ENV.$1.$2 is not filled in');process.exit(2)}console.log(v)"; }
+getid() { CFG_FILE="$CFG" E="$ENV" P="$1" K="$2" node -e "const path=require('path');const f=path.resolve(process.env.CFG_FILE);const c=require(f);const v=(c[process.env.E]||{})[process.env.P]?.[process.env.K];if(!v||/^PUT_/.test(v)){console.error(path.basename(f)+': '+process.env.E+'.'+process.env.P+'.'+process.env.K+' is not filled in');process.exit(2)}console.log(v)"; }
 
 SHA="$(git rev-parse --short HEAD)"; BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 if [ "$ENV" = "prod" ]; then

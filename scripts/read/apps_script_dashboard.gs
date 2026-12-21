@@ -851,6 +851,41 @@ function getPipelineData(ss) {
       }
     });
 
+  // Timing for the Snapshot report: arrival, when the current stage began, and hold time.
+  // Uses every row of the car's current visit (not just the last 7 days), oldest first.
+  const tzP = Session.getScriptTimeZone();
+  const dOf = x => x instanceof Date ? fmtDate(x) : (x||'').toString().substring(0,10);
+  const tOf = x => x instanceof Date ? Utilities.formatDate(x, tzP, 'HH:mm') : (x||'').toString().substring(0,5);
+  const evByReg = {};
+  data.slice(2).forEach(r => {
+    const reg = (r[2]||'').toString().trim();
+    if (!reg || !vehicles[reg]) return;
+    const ev = (r[9]||'').toString();
+    if (!ev || ev === 'Sign-off recorded') return;
+    const day = dOf(r[11]) || dOf(r[1]); if (!day) return;
+    (evByReg[reg] = evByReg[reg] || []).push({ ts: day + ' ' + (tOf(r[10]) || '00:00'), ev: ev, stage: (r[7]||'').toString() });
+  });
+  Object.keys(evByReg).forEach(reg => {
+    const v = vehicles[reg];
+    const seen = {}; let list = evByReg[reg].filter(e => { const k = e.ts + '|' + e.ev; if (seen[k]) return false; seen[k] = true; return true; });
+    list.sort((a, b) => a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0);
+    // a collected event ends the previous visit
+    let cut = -1; list.forEach((e, i) => { if (/collected/i.test(e.ev)) cut = i; });
+    if (cut >= 0) list = list.slice(cut + 1);
+    if (!list.length) return;
+    v.arrivedAt = list[0].ts;
+    v.stageSince = list[0].ts;
+    let holdStart = '', heldMins = 0;
+    const toMs = ts => new Date(ts.replace(' ', 'T') + ':00').getTime();
+    list.forEach(e => {
+      if (/^Stage complete:/i.test(e.ev) && e.stage === v.currentStage) v.stageSince = e.ts;
+      if (/^Placed on hold/i.test(e.ev) && !holdStart) holdStart = e.ts;
+      else if (/^On hold resolved/i.test(e.ev) && holdStart) { heldMins += Math.max(0, Math.round((toMs(e.ts) - toMs(holdStart)) / 60000)); holdStart = ''; }
+    });
+    v.heldMins = heldMins;                       // finished holds, in minutes
+    v.holdSince = v.onHold ? (holdStart || '') : '';
+  });
+
   // The pipeline is "in the workshop now": cars already collected by their owner drop out
   return Object.values(vehicles).filter(v => !v._collected).map(v => { delete v._collected; delete v._stateDay; return v; });
 }

@@ -1,0 +1,30 @@
+{
+  "id": "/index.html",
+  "name": "Timely Toolbox Workshop",
+  "short_name": "TTW Form",
+  "description": "Workshop floor form: receive cars, sign off stages, send customer updates.",
+  "start_url": "/index.html",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#ffffff",
+  "theme_color": "#1a3c5e",
+  "icons": [
+    {
+      "src": "/icons/form-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icons/form-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/icons/form-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

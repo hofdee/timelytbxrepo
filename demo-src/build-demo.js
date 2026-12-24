@@ -17,6 +17,7 @@ Object.entries(pages).forEach(([name, src]) => {
   let h = rd(src);
   if (!/<head[^>]*>/i.test(h)) throw new Error('no <head> in ' + src);
   h = h.replace(/<head[^>]*>/i, m => m + '\n<meta name="demo-hub" content="index.html"><meta name="robots" content="noindex"><script src="demo-engine.js"></script>');
+  h = h.replace(/<!--pwa-->[\s\S]*?<!--\/pwa-->\n?/g, '');   // the training demo is not an installable app
   h = h.replace(/<title>([^<]*)<\/title>/i, (m, t) => '<title>DEMO — ' + t + '</title>');
   fs.writeFileSync(path.join(out, name), h);
 });

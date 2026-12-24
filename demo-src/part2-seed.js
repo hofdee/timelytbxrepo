@@ -111,7 +111,7 @@ function seedWorkbook(TEMPLATE, BACK) {
     const date = dayStr(D);
     const payload = { day_id: date.replace(/-/g, '') + '_' + btoa(date).slice(0, 6), date, staff: 'Full', is_final: D < 0, vehicles, attendance: attendanceFor(D), comments: D === 0 ? '' : 'Normal day.', submitted_at: new Date(Math.min(stamp(D, '17:00').getTime(), Date.now() - 60000)).toISOString() };   // today's seed must not look newer than a device used before 17:00 (the server would call that device's save "stale")
     PINNED_NOW = D < 0 ? stamp(D, '17:00') : null;
-    const r = BACK.write.doPost({ postData: { contents: JSON.stringify(payload) }, parameter: {} });
+    const r = BACK.write.doPost({ postData: { contents: JSON.stringify(Object.assign({ token: 'DEMO' }, payload)) }, parameter: {} });
     const j = JSON.parse(r.getContent()); if (j.status !== 'ok') console.warn('[demo seed] day', date, j);
   }
 
@@ -173,7 +173,7 @@ function seedWorkbook(TEMPLATE, BACK) {
     const car = { reg: w.reg, ownerName: w.owner, ownerPhone: '0771000' + w.reg.slice(-3), customer: w.owner, phone: '0771000' + w.reg.slice(-3), ownerEmail: w.owner.toLowerCase().replace(/[^a-z]/g, '') + '@example.com', jobType: w.job, stages, isRework: false, reworkComplaint: '', reworkSections: [],
       job: w.desc, estimate: '', stageEstimates: {}, statusLog: [{ time: '09:00', day: dayStr(0), event: 'Vehicle added', stage: 'reception' }], signoffs, lastReceptionStage: 'reception' };
     PINNED_NOW = null;
-    BACK.write.doPost({ parameter: {}, postData: { contents: JSON.stringify({ action: 'incoming_submit', incoming_id: w.reg.replace(/\s/g, '') + '-DEMO' + i, received_at: new Date().toISOString(), received_by: 'Customer Service, Security Officer', car }) } });
+    BACK.write.doPost({ parameter: {}, postData: { contents: JSON.stringify({ token: 'DEMO', action: 'incoming_submit', incoming_id: w.reg.replace(/\s/g, '') + '-DEMO' + i, received_at: new Date().toISOString(), received_by: 'Customer Service, Security Officer', car }) } });
   });
   PINNED_NOW = null;
   WB.props.demoSeeded = '1'; WB.props.demoSeedDay = dayStr(0);

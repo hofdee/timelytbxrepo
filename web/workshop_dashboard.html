@@ -202,6 +202,7 @@ tr:hover td{background:#fafafa}
     </div>
   </div>
 
+  <div id="secBanner" style="display:none;background:#fdecea;color:#b3261e;border-bottom:1px solid #f5c6c6;padding:10px 18px;font-size:13px"></div>
   <div class="nav">
     <div class="nav-tab active" onclick="sw('overview')">Overview</div>
     <div class="nav-tab" onclick="sw('pipeline')">Live Pipeline</div>
@@ -360,6 +361,14 @@ tr:hover td{background:#fafafa}
 </div>
 
 <script>
+// Requests that carry a PIN or token go as POST (in the body), never in the web address / history / logs.
+function secFetch(url, opts) {
+  opts = opts || {};
+  const i = url.indexOf('?');
+  if (i < 0 || !/[?&](pin|token)=/.test(url)) return fetch(url, opts);
+  const body = {}; new URLSearchParams(url.slice(i + 1)).forEach((v, k) => { body[k] = v; });
+  return fetch(url.slice(0, i), Object.assign({}, opts, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify(body) }));
+}
 // Format ISO date string to "28 Aug 2026"
 function fmtDateDash(val) {
   if (!val) return '—';
@@ -444,6 +453,12 @@ function updDots() {
     if(el) el.className='pin-dot'+(_pin.length>i?' filled':'');
   }
 }
+function showSecWarnings(w) {
+  const el = document.getElementById('secBanner'); if (!el) return;
+  if (/\/demo\//.test(location.pathname) || !w || !w.length) { el.style.display = 'none'; return; }
+  el.innerHTML = '<b>⚠ Security:</b> ' + w.map(x => String(x).replace(/[<>&]/g, '')).join(' · ') + '. Change it in the Config sheet — these defaults are public.';
+  el.style.display = 'block';
+}
 async function verifyPin() {
   if (!DASH_URL) {
     const url = prompt('Paste your Apps Script 2 (Dashboard) URL:');
@@ -451,16 +466,17 @@ async function verifyPin() {
     DASH_URL = url.trim(); localStorage.setItem('ttw_dashUrl', DASH_URL);
   }
   try {
-    const res  = await fetch(`${DASH_URL}?action=verify&pin=${_pin}`);
+    const res  = await secFetch(`${DASH_URL}?action=verify&pin=${_pin}`);
     const json = await res.json();
     if (json.ok) {
       DASH_PIN = _pin;
+      showSecWarnings(json.warnings);
       fetchGarage();
       document.getElementById('pinScreen').style.display = 'none';
       document.getElementById('app').style.display = 'block';
       loadAll();
     } else {
-      document.getElementById('pinErr').textContent = 'Incorrect PIN — try again';
+      document.getElementById('pinErr').textContent = (json && json.locked ? json.error : 'Incorrect PIN — try again');
       _pin=''; updDots();
     }
   } catch(e) {
@@ -471,7 +487,7 @@ async function verifyPin() {
 
 // ── API ──────────────────────────────────────────────────────────────
 async function api(action, extra='') {
-  const res  = await fetch(`${DASH_URL}?action=${action}&pin=${DASH_PIN}${extra}`);
+  const res  = await secFetch(`${DASH_URL}?action=${action}&pin=${DASH_PIN}${extra}`);
   const json = await res.json();
   if (!json.ok) throw new Error(json.error || 'API error');
   return json.data;
@@ -574,7 +590,7 @@ function renderOverview() {
         <div style="padding:10px 0;border-bottom:1px solid #f1f3f4">
           <div style="display:flex;justify-content:space-between;align-items:center">
             <div>
-              <strong style="font-size:13px;cursor:pointer;color:var(--blue)" onclick="doSearch('${v.reg||''}')">${v.reg}</strong>
+              <strong style="font-size:13px;cursor:pointer;color:var(--blue)" onclick="doSearch('${jsReg(v.reg)}')">${v.reg}</strong>
               <span style="font-size:12px;color:var(--text2);margin-left:8px">${v.ownerName||'—'}</span>
             </div>
             <span class="pill yellow">⏸ On Hold</span>
@@ -585,6 +601,7 @@ function renderOverview() {
 }
 
 function stageColor(id) { return STAGE_COLORS[id] || '#1a73e8'; }
+function jsReg(v) { return String(v == null ? '' : v).replace(/[^A-Za-z0-9 _.\/-]/g, ''); }
 function stageLabel(id) { return STAGE_LABELS_DASH[id]||id||'—'; }
 function jtLabel(id) { return JT_LABELS[id]||id||'—'; }
 
@@ -605,7 +622,7 @@ function renderPipeline() {
   el.innerHTML = `<div class="pipeline-list">${sorted.map(v=>`
     <div class="pipeline-item">
       <div class="stage-dot ${v.currentStage||''}"></div>
-      <div class="pipeline-reg" style="cursor:pointer" onclick="doSearch('${v.reg||''}')">${v.reg||'—'}</div>
+      <div class="pipeline-reg" style="cursor:pointer" onclick="doSearch('${jsReg(v.reg)}')">${v.reg||'—'}</div>
       <div class="pipeline-owner">${v.ownerName||'—'}</div>
       <div class="pipeline-stage-wrap">
         <div class="pipeline-stage-name">${stageLabel(v.currentStage)}</div>
@@ -712,7 +729,7 @@ function renderRework() {
   document.getElementById('reworkTbody').innerHTML = rows.length
     ? rows.map(r=>`<tr>
         <td>${fmtDateDash(r['Date'])}</td>
-        <td><strong style="cursor:pointer;color:var(--blue)" onclick="doSearch('${r['Reg #']||''}')">${r['Reg #']||''}</strong></td>
+        <td><strong style="cursor:pointer;color:var(--blue)" onclick="doSearch('${jsReg(r['Reg #'])}')">${r['Reg #']||''}</strong></td>
         <td>${r['Owner Name']||'—'}</td>
         <td style="max-width:180px;font-size:12px">${r['Complaint']||'—'}</td>
         <td style="font-size:12px">${r['Responsible Sections']||'—'}</td>
@@ -750,14 +767,14 @@ function fuFilter(f) {
   const waIcon = `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413z"/><path d="M12 0C5.373 0 0 5.373 0 12c0 2.125.557 4.126 1.528 5.855L0 24l6.335-1.507A11.95 11.95 0 0012 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 22c-1.885 0-3.65-.485-5.19-1.334l-.37-.214-3.762.895.952-3.674-.24-.38A9.96 9.96 0 012 12C2 6.477 6.477 2 12 2s10 4.477 10 10-4.477 10-10 10z"/></svg>`;
   document.getElementById('fuTbody').innerHTML = rows.length
     ? rows.map(r=>`<tr class="${r._status==='due'?'fu-due':r._status==='overdue'?'fu-overdue':r._status==='sent'?'fu-sent':''}" id="fu-row-${(r['Reg #']||'').replace(/\s/g,'')}">
-        <td><strong style="cursor:pointer;color:var(--blue)" onclick="doSearch('${r['Reg #']||''}')">${r['Reg #']||''}</strong></td>
+        <td><strong style="cursor:pointer;color:var(--blue)" onclick="doSearch('${jsReg(r['Reg #'])}')">${r['Reg #']||''}</strong></td>
         <td>${r['Owner Name']||'—'}</td>
         <td>${r['Owner Phone']||'—'}</td>
         <td>${fmtDateDash(r['Collection Date'])}</td>
         <td>${fmtDateDash(r['Survey Due Date'])}</td>
         <td><span class="pill ${r._status==='sent'?'green':r._status==='due'?'yellow':r._status==='overdue'?'red':'blue'}">${r._status}</span></td>
         <td>${r['WhatsApp Link'] && r._status!=='sent'
-          ? `<a class="wa-link" href="${r['WhatsApp Link']}" target="_blank" onclick="markSent('${r['Reg #']||''}')">${waIcon} Send Survey</a>`
+          ? `<a class="wa-link" href="${/^https:\/\/(wa\.me|api\.whatsapp\.com)\//.test(r['WhatsApp Link']||'') ? r['WhatsApp Link'] : '#'}" target="_blank" onclick="markSent('${jsReg(r['Reg #'])}')">${waIcon} Send Survey</a>`
           : r._status==='sent' ? '<span class="pill green">✓ Sent</span>' : '—'}</td>
       </tr>`).join('')
     : '<tr><td colspan="7" style="text-align:center;color:var(--text3);padding:24px">No follow-ups yet — they appear when vehicles are marked collected</td></tr>';

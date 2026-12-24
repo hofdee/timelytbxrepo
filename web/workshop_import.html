@@ -123,6 +123,14 @@ a{color:var(--blue)}
 </div>
 
 <script>
+// Requests that carry a PIN or token go as POST (in the body), never in the web address / history / logs.
+function secFetch(url, opts) {
+  opts = opts || {};
+  const i = url.indexOf('?');
+  if (i < 0 || !/[?&](pin|token)=/.test(url)) return fetch(url, opts);
+  const body = {}; new URLSearchParams(url.slice(i + 1)).forEach((v, k) => { body[k] = v; });
+  return fetch(url.slice(0, i), Object.assign({}, opts, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify(body) }));
+}
 const $ = id => document.getElementById(id);
 const store = { get(k){ try { return localStorage.getItem(k) || ''; } catch(e){ return ''; } }, set(k,v){ try { localStorage.setItem(k,v); } catch(e){} } };
 $('writeUrl').value = store.get('ttw_sheetUrl');
@@ -329,7 +337,7 @@ $('btnExport').addEventListener('click', async () => {
   if (!url || !pin) { bk('Enter the dashboard link and the PIN in step 1.', 'err'); return; }
   $('btnExport').disabled = true; bk('Preparing the export…');
   try {
-    const res = await fetch(url + (url.indexOf('?') < 0 ? '?' : '&') + 'action=backlog_export&pin=' + encodeURIComponent(pin));
+    const res = await secFetch(url + (url.indexOf('?') < 0 ? '?' : '&') + 'action=backlog_export&pin=' + encodeURIComponent(pin));
     const j = await res.json();
     if (!j.ok) throw new Error(j.error === 'Unauthorized' || j.error === 'Invalid PIN' ? 'Wrong PIN.' : (j.error || 'The dashboard script did not accept the request — is it the latest version?'));
     const wb = XLSX.utils.book_new();

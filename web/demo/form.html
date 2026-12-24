@@ -516,6 +516,14 @@ body:not(.role-reception) .rec-only { display:none !important; }
 </div>
 
 <script>
+// Requests that carry a PIN or token go as POST (in the body), never in the web address / history / logs.
+function secFetch(url, opts) {
+  opts = opts || {};
+  const i = url.indexOf('?');
+  if (i < 0 || !/[?&](pin|token)=/.test(url)) return fetch(url, opts);
+  const body = {}; new URLSearchParams(url.slice(i + 1)).forEach((v, k) => { body[k] = v; });
+  return fetch(url.slice(0, i), Object.assign({}, opts, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify(body) }));
+}
 // ═══════════════════════════════════════════════════════════════════════
 // CONSTANTS
 // ═══════════════════════════════════════════════════════════════════════
@@ -1221,10 +1229,10 @@ async function verifySignoffPin(name, pin) {
     try {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 8000);
-      const res = await fetch(`${dashUrl}?action=verify_signoff&token=${encodeURIComponent(token)}&name=${encodeURIComponent(name)}&pin=${encodeURIComponent(pin)}`, { signal: ctrl.signal });
+      const res = await secFetch(`${dashUrl}?action=verify_signoff&token=${encodeURIComponent(token)}&name=${encodeURIComponent(name)}&pin=${encodeURIComponent(pin)}`, { signal: ctrl.signal });
       clearTimeout(timer);
       const data = await res.json();
-      return { ok: !!data.ok, mode: 'online', reason: data.ok ? '' : 'wrong' };
+      return { ok: !!data.ok, mode: 'online', reason: data.ok ? '' : (data.locked ? 'locked' : 'wrong') };
     } catch(e) { /* no signal / too slow — fall back to the offline check */ }
   }
   return offlineVerify(name, pin);
@@ -1232,6 +1240,7 @@ async function verifySignoffPin(name, pin) {
 
 const PIN_FAIL_TEXT = {
   wrong:    'Incorrect PIN — try again',
+  locked:   'Too many wrong PINs for this name — wait 15 minutes, or ask the manager to clear the lock',
   nopack:   'No offline data on this phone yet — connect once, then tap Refresh staff',
   expired:  'Offline access expired (over 3 days) — connect to the internet once to refresh',
   nocrypto: 'Offline check not supported in this browser — connect to the internet',
@@ -1449,18 +1458,18 @@ function renderCarCard(c, i) {
       ${prevHtml}
       <div class="car-row">
         <div class="car-field"><div class="car-label">Reg # (locked)</div><input class="car-input" type="text" value="${c.reg}" readonly style="color:var(--text2)"></div>
-        <div class="car-field"><div class="car-label">Owner name</div><input class="car-input" type="text" value="${c.ownerName||''}" placeholder="Owner name" oninput="updCar(${c.id},'ownerName',this.value)"></div>
+        <div class="car-field"><div class="car-label">Owner name</div><input class="car-input" type="text" value="${escAttr(c.ownerName||'')}" placeholder="Owner name" oninput="updCar(${c.id},'ownerName',this.value)"></div>
       </div>
       <div class="car-row">
-        <div class="car-field"><div class="car-label">Owner WhatsApp</div><input class="car-input" type="tel" value="${c.ownerPhone||''}" placeholder="07xxxxxxxx" oninput="updCar(${c.id},'ownerPhone',this.value)"></div>
-        <div class="car-field"><div class="car-label">Job / work description</div><input class="car-input" type="text" value="${c.job||''}" placeholder="Describe the work" oninput="updCar(${c.id},'job',this.value)"></div>
+        <div class="car-field"><div class="car-label">Owner WhatsApp</div><input class="car-input" type="tel" value="${escAttr(c.ownerPhone||'')}" placeholder="07xxxxxxxx" oninput="updCar(${c.id},'ownerPhone',this.value)"></div>
+        <div class="car-field"><div class="car-label">Job / work description</div><input class="car-input" type="text" value="${escAttr(c.job||'')}" placeholder="Describe the work" oninput="updCar(${c.id},'job',this.value)"></div>
       </div>
       <div class="car-row">
         <div class="car-field"><div class="car-label">Owner email (optional)</div><input class="car-input" type="email" autocapitalize="off" value="${escAttr(c.ownerEmail||'')}" placeholder="name@example.com" oninput="updCar(${c.id},'ownerEmail',this.value)" onchange="emailFieldDone(${c.id})"></div>
       </div>
       <div class="car-row">
         <div class="car-field"><div class="car-label">Custodian</div><select class="car-select" onchange="updCar(${c.id},'custodian',this.value)">${custodianOptionsHtml(c)}</select></div>
-        <div class="car-field"><div class="car-label">Estimate (hrs)</div><input class="car-input" type="number" min="0" step="0.5" value="${c.estimate||''}" placeholder="0.0" oninput="updCar(${c.id},'estimate',this.value)"></div>
+        <div class="car-field"><div class="car-label">Estimate (hrs)</div><input class="car-input" type="number" min="0" step="0.5" value="${escAttr(c.estimate||'')}" placeholder="0.0" oninput="updCar(${c.id},'estimate',this.value)"></div>
       </div>
 
       ${pipelineHtml}
@@ -1638,7 +1647,7 @@ function renderStageDetail(c) {
             <option value="full" ${bo==='full'?'selected':''}>Fully billed to customer</option>
           </select>
           <input type="number" id="billingAmount${c.id}" placeholder="Amount charged (if applicable)" min="0" step="0.01"
-            value="${c.billingAmount||''}" oninput="updBillingAmount(${c.id},this.value)"
+            value="${escAttr(c.billingAmount||'')}" oninput="updBillingAmount(${c.id},this.value)"
             style="width:100%;margin-top:6px;padding:7px 10px;border:1px solid #f5c6c6;border-radius:6px;font-size:13px;outline:none;display:${showAmt?'block':'none'}">
         </div>`;
       }
@@ -2016,7 +2025,7 @@ function custodianOptionsHtml(c) {
 function fetchT(url, ms) {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), ms || 25000);
-  return fetch(url, { signal: ctl.signal }).finally(() => clearTimeout(t));
+  return secFetch(url, { signal: ctl.signal }).finally(() => clearTimeout(t));
 }
 
 async function fetchStaffFromSheet() {
@@ -2222,7 +2231,8 @@ let _lastSyncError = '', _retryTimer = null, _retryStep = 0;
 const FINAL_KEY = 'ttw_finalDay';
 
 async function postPayload(url, payload) {
-  const body = JSON.stringify(payload);
+  // the token is added at send time (not stored with queued saves), so a token change reaches saves already waiting
+  const body = JSON.stringify(Object.assign({}, payload, { token: localStorage.getItem('ttw_formToken') || 'TTW2024' }));
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 90000);
   try {
@@ -2669,7 +2679,7 @@ function renderIncoming() {
     const jt = (JOB_TYPES.find(j => j.id === x.car.jobType) || {}).name || '';
     return `<div class="inc-item"><div class="inc-main"><div class="inc-reg">${x.reg}${x.car.isRework ? ' <span class="rework-badge">REWORK</span>' : ''}</div>
       <div class="inc-sub">${x.customer ? x.customer + ' · ' : ''}${jt}${tm ? ' · received ' + tm : ''}</div></div>
-      <button class="inc-btn" onclick="acceptIncoming('${x.id}')">Accept</button></div>`;
+      <button class="inc-btn" onclick="acceptIncoming('${String(x.id).replace(/[^A-Za-z0-9_-]/g,'')}')">Accept</button></div>`;
   }).join('');
 }
 

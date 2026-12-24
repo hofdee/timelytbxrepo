@@ -32,7 +32,7 @@ function getConfig() {
     'Currency Symbol','Country Dialing Code','Work Day Start','Work Day End',
     'Working Days','Senior Chargehand Role',
     'Backup Emails','Backup Keep Days','Backup Hour',
-    'Environment','Test Email','Customer Emails','Reply-To Email'
+    'Environment','Test Email','Customer Emails','Reply-To Email','Allow PIN In URL','Enforce Form Token'
   ];
 
   data.forEach(row => {
@@ -498,7 +498,9 @@ function financeCan(permData, action, role) {
 
 function verifyFinancePerson(ss, name, pin) {
   const personnel = getFinancePersonnel(ss);
+  gateCheck_('person', name);
   const person = personnel.find(p => p.name === name && p.pin === pin);
+  if (!person) gateFail_('person', name);
   return person ? { name: person.name, role: person.role } : null;
 }
 
@@ -795,9 +797,48 @@ function handleLogPayment(ss, params) {
 // MAIN GET HANDLER — finance write actions only. Daily form submissions
 // still go through doPost below, untouched.
 // ═══════════════════════════════════════════════════════════════════════
+// ── Brute-force protection + input hygiene (same idea as the read script) ──
+// Wrong PINs/tokens are counted; after too many the gate stays shut for 15 minutes (even for the right one).
+// Run clearPinLocks() from the editor if a real user gets locked out.
+const GATE_RULES_ = { dash: 5, person: 5, token: 30 };
+const GATE_WINDOW_S_ = 900;
+function gateKey_(kind, who) { return 'ttw_gate_' + sha256Hex_(kind + '|' + (who || '')).slice(0, 40); }
+function gateRead_(key) { try { const v = CacheService.getScriptCache().get(key); return v ? JSON.parse(v) : { n: 0, first: 0, until: 0 }; } catch (e) { return { n: 0, first: 0, until: 0 }; } }
+function gateCheck_(kind, who) {
+  const g = gateRead_(gateKey_(kind, who)), now = Date.now();
+  if (g.until && g.until > now) { const e = new Error('Too many wrong attempts. Try again in ' + Math.max(1, Math.ceil((g.until - now) / 60000)) + ' minute(s).'); e.ttwLocked = true; throw e; }
+}
+function gateFail_(kind, who) {
+  const key = gateKey_(kind, who), cache = CacheService.getScriptCache(), now = Date.now();
+  let lock = null, have = false; try { lock = LockService.getScriptLock(); have = lock.tryLock(3000); } catch (e) {}
+  try {
+    let g = gateRead_(key);
+    if (!g.first || now - g.first > GATE_WINDOW_S_ * 1000) g = { n: 0, first: now, until: 0 };
+    g.n++;
+    let ttl = Math.max(60, Math.ceil(GATE_WINDOW_S_ - (now - g.first) / 1000));
+    if (g.n >= (GATE_RULES_[kind] || 5)) { g.until = now + GATE_WINDOW_S_ * 1000; ttl = GATE_WINDOW_S_; Logger.log('SECURITY: ' + kind + ' gate locked for 15 min after ' + g.n + ' failures'); }
+    cache.put(key, JSON.stringify(g), Math.min(ttl, 21600));
+  } finally { if (have) lock.releaseLock(); }
+}
+function gateOpen_(kind, who, ok) { gateCheck_(kind, who); if (!ok) gateFail_(kind, who); return ok; }
+function clearPinLocks() {
+  const keys = [gateKey_('dash', ''), gateKey_('token', '')];
+  try { getFinancePersonnel(getSheet()).forEach(p => keys.push(gateKey_('person', p.name))); } catch (e) {}
+  CacheService.getScriptCache().removeAll(keys); Logger.log('PIN locks cleared');
+}
+function dashPinOk_(pin) { return gateOpen_('dash', '', ((getConfig()['Dashboard PIN'] || '1234') + '') === (pin || '').toString().trim()); }
+function formTokenOk_(token) { return gateOpen_('token', '', (token || '').toString().trim() === ((getConfig()['Form Access Token'] || 'TTW2024') + '').trim()); }
+// Text from the phones is data, never markup: angle brackets become full-width look-alikes before anything is stored.
+function neutralise_(v) {
+  if (typeof v === 'string') return v.indexOf('<') < 0 && v.indexOf('>') < 0 ? v : v.replace(/</g, '\uFF1C').replace(/>/g, '\uFF1E');
+  if (Array.isArray(v)) return v.map(neutralise_);
+  if (v && typeof v === 'object' && !(v instanceof Date)) { const o = {}; Object.keys(v).forEach(k => { o[k] = neutralise_(v[k]); }); return o; }
+  return v;
+}
+
 function doGet(e) {
   try {
-    const params = e.parameter || {};
+    const params = neutralise_(e.parameter || {});
     const action = params.action || '';
     const ss = getSheet();
 
@@ -809,7 +850,7 @@ function doGet(e) {
 
     return jsonOut({ ok:false, error:'Unknown action' });
   } catch (err) {
-    return jsonOut({ ok:false, error: err.toString() });
+    return jsonOut({ ok:false, error: err && err.ttwLocked ? err.message : err.toString() });
   }
 }
 
@@ -822,7 +863,14 @@ function doPost(e) {
   const reply = obj => ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
   let lock = null;
   try {
-    const data = JSON.parse(e.postData.contents);
+    const data = neutralise_(JSON.parse(e.postData.contents));
+
+    // Who is allowed to write? Form actions need the Form Access Token; import/backup need the Dashboard PIN
+    // (checked in their own branch below). Config "Enforce Form Token" = no switches the token check off.
+    const pinActions = { backlog_import: 1, backup_now: 1, backup_status: 1, set_estimate: 1, log_cost_entry: 1, approve_budget: 1, set_invoice: 1, log_payment: 1 };   // PIN-checked in their own handlers
+    if (!pinActions[data.action] && !/^(no|off|false|0)$/i.test(((getConfig()['Enforce Form Token']) || 'yes').toString().trim())) {
+      if (!formTokenOk_(data.token)) return reply({ status: 'error', message: 'Invalid form token — open Settings on the form and re-enter it' });
+    }
 
     // One write at a time. Two phones (or a retry arriving while the first
     // attempt is still running) would otherwise delete and re-append each
@@ -832,6 +880,10 @@ function doPost(e) {
 
     // Ignore an older copy of a day that arrives after a newer one
     // (a delayed retry from a phone that had lost signal).
+    // Finance writes (finance person's name + PIN, checked inside each handler) — POST keeps the PIN out of the web address
+    const FIN_ACTIONS = { set_estimate: handleSetEstimate, log_cost_entry: handleLogCostEntry, approve_budget: handleApproveBudget, set_invoice: handleSetInvoice, log_payment: handleLogPayment };
+    if (FIN_ACTIONS[data.action]) return FIN_ACTIONS[data.action](getSheet(), data);
+
     // Reception → workshop handoff (small, separate from the daily report)
     if (data.action === 'incoming_submit' || data.action === 'incoming_accept') {
       const r = data.action === 'incoming_submit' ? incomingSubmit_(getSheet(), data) : incomingAccept_(getSheet(), data);
@@ -851,7 +903,7 @@ function doPost(e) {
       return reply(r);
     }
     if (data.action === 'backup_now' || data.action === 'backup_status') {
-      if ((getConfig()['Dashboard PIN'] || '1234') !== (data.pin || '').toString().trim()) return reply({ status: 'error', message: 'Invalid PIN' });
+      if (!dashPinOk_(data.pin)) return reply({ status: 'error', message: 'Invalid PIN' });
       if (data.action === 'backup_now') return reply({ status: 'ok', backup: runBackup_(true) });
       const last = PropertiesService.getScriptProperties().getProperty('ttw_last_backup');
       return reply({ status: 'ok', backup: last ? JSON.parse(last) : null });
@@ -888,7 +940,7 @@ function doPost(e) {
 
   } catch (err) {
     console.error('doPost error:', err);
-    return reply({ status: 'error', message: err.toString() });
+    return reply({ status: 'error', message: err && err.ttwLocked ? err.message : err.toString() });
   } finally {
     if (lock) { try { lock.releaseLock(); } catch (ignore) {} }
   }
@@ -1703,7 +1755,7 @@ function bl_yn_(v) {            // true | false | '' (blank) | null (not underst
 
 function backlogImport_(ss, data) {
   const cfg = getConfig();
-  if ((cfg['Dashboard PIN'] || '1234') !== bl_S_(data.pin)) return { status: 'error', message: 'Invalid PIN' };
+  if (!dashPinOk_(bl_S_(data.pin))) return { status: 'error', message: 'Invalid PIN' };
   const commit = data.mode === 'commit';
   const overwrite = !!data.overwrite;
   const tz = Session.getScriptTimeZone();
@@ -2165,7 +2217,7 @@ function emailHtml_(text, wn, reg) {
 
 function sendCustomerEmail_(ss, data) {
   const cfg = getConfig();
-  if (bl_S_(data.token) !== (cfg['Form Access Token'] || 'TTW2024').trim()) return { status: 'error', message: 'Invalid form token' };
+  if (!formTokenOk_(bl_S_(data.token))) return { status: 'error', message: 'Invalid form token' };
   if (/^(off|no|false|0)$/i.test(cfg['Customer Emails'] || '')) return { status: 'error', message: 'Customer emails are switched off for this workshop (Config: Customer Emails).' };
   const to = emailClean_(data.to, 120);
   if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]{2,}$/.test(to)) return { status: 'error', message: 'That email address does not look right.' };

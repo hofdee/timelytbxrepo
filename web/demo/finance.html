@@ -324,6 +324,14 @@ tr:last-child td{border-bottom:none}
 </div>
 
 <script>
+// Requests that carry a PIN or token go as POST (in the body), never in the web address / history / logs.
+function secFetch(url, opts) {
+  opts = opts || {};
+  const i = url.indexOf('?');
+  if (i < 0 || !/[?&](pin|token)=/.test(url)) return fetch(url, opts);
+  const body = {}; new URLSearchParams(url.slice(i + 1)).forEach((v, k) => { body[k] = v; });
+  return fetch(url.slice(0, i), Object.assign({}, opts, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify(body) }));
+}
 // Reuses the same Apps Script 2 URL already configured for the Management
 // Dashboard on this device — one reader script serves both interfaces.
 let DASH_URL = localStorage.getItem('ttw_dashUrl') || '';
@@ -377,14 +385,14 @@ async function verifyFinancePin() {
     DASH_URL = url.trim(); localStorage.setItem('ttw_dashUrl', DASH_URL);
   }
   try {
-    const res  = await fetch(`${DASH_URL}?action=verify_finance&pin=${_pin}`);
+    const res  = await secFetch(`${DASH_URL}?action=verify_finance&pin=${_pin}`);
     const json = await res.json();
     if (json.ok) {
       FIN_PIN = _pin;
       document.getElementById('pinScreen').style.display = 'none';
       showIdentifyScreen();
     } else {
-      document.getElementById('pinErr').textContent = 'Incorrect PIN — try again';
+      document.getElementById('pinErr').textContent = (json && json.locked ? json.error : 'Incorrect PIN — try again');
       _pin=''; updDots();
     }
   } catch(e) {
@@ -399,7 +407,7 @@ async function showIdentifyScreen() {
   const sel = document.getElementById('idNameSelect');
   if (sel.options.length <= 1) {
     try {
-      const res  = await fetch(`${DASH_URL}?action=finance_names&pin=${FIN_PIN}`);
+      const res  = await secFetch(`${DASH_URL}?action=finance_names&pin=${FIN_PIN}`);
       const json = await res.json();
       if (json.ok) {
         sel.innerHTML = '<option value="">Select your name...</option>' +
@@ -426,10 +434,10 @@ async function submitIdentify() {
   const name = document.getElementById('idNameSelect').value;
   if (!name) { document.getElementById('idErr').textContent = 'Select your name first'; _idPin=''; updIdDots(); return; }
   try {
-    const res  = await fetch(`${DASH_URL}?action=verify_finance_person&name=${encodeURIComponent(name)}&pin=${_idPin}`);
+    const res  = await secFetch(`${DASH_URL}?action=verify_finance_person&name=${encodeURIComponent(name)}&pin=${_idPin}`);
     const json = await res.json();
     if (!json.ok) {
-      document.getElementById('idErr').textContent = 'Incorrect PIN — try again';
+      document.getElementById('idErr').textContent = (json.locked ? json.error : 'Incorrect PIN — try again');
       _idPin=''; updIdDots();
       return;
     }
@@ -484,7 +492,7 @@ async function loadActiveJobs() {
   const el = document.getElementById('activeJobsContent');
   el.innerHTML = '<div class="loading"><div class="spinner"></div>Loading...</div>';
   try {
-    const res  = await fetch(`${DASH_URL}?action=finance_active_jobs&name=${encodeURIComponent(FINANCE_PERSON.name)}&pin=${FINANCE_PERSON.pin}`);
+    const res  = await secFetch(`${DASH_URL}?action=finance_active_jobs&name=${encodeURIComponent(FINANCE_PERSON.name)}&pin=${FINANCE_PERSON.pin}`);
     const json = await res.json();
     if (!json.ok) { el.innerHTML = `<div class="empty"><p>${json.error||'Could not load active jobs'}</p></div>`; return; }
     _activeJobsCache = json.data;
@@ -532,7 +540,7 @@ function renderApprovals() {
         <td>${reference.toFixed(2)}</td>
         <td>${j.actual.toFixed(2)}</td>
         <td><span class="pill orange">+${over.toFixed(2)}</span></td>
-        <td>${canApprove ? `<button class="approve-btn" onclick="approveBudget('${j.reg}')">Approve</button>` : '<span style="font-size:11px;color:var(--text3)">Director only</span>'}</td>
+        <td>${canApprove ? `<button class="approve-btn" onclick="approveBudget('${jsReg(j.reg)}')">Approve</button>` : '<span style="font-size:11px;color:var(--text3)">Director only</span>'}</td>
       </tr>`;
     }).join('')}</tbody>
   </table></div>`;
@@ -543,7 +551,7 @@ async function approveBudget(reg) {
   if (!confirm(`Approve the current spend on ${reg}? This sets a new budget ceiling at today's actual cost.`)) return;
   try {
     const url = `${SHEET_URL}?action=approve_budget&reg=${encodeURIComponent(reg)}&name=${encodeURIComponent(FINANCE_PERSON.name)}&pin=${FINANCE_PERSON.pin}`;
-    const res  = await fetch(url);
+    const res  = await secFetch(url);
     const json = await res.json();
     if (json.ok) {
       loadActiveJobs();
@@ -594,7 +602,7 @@ async function loadReports() {
   if (!_activeJobsCache) await loadActiveJobs();
   if (!_reportsCostEntries) {
     try {
-      const res  = await fetch(`${DASH_URL}?action=finance_cost_entries&name=${encodeURIComponent(FINANCE_PERSON.name)}&pin=${FINANCE_PERSON.pin}`);
+      const res  = await secFetch(`${DASH_URL}?action=finance_cost_entries&name=${encodeURIComponent(FINANCE_PERSON.name)}&pin=${FINANCE_PERSON.pin}`);
       const json = await res.json();
       if (json.ok) _reportsCostEntries = json.data;
       else { el.innerHTML = `<div class="empty"><p>${json.error||'Could not load cost entries'}</p></div>`; return; }
@@ -678,7 +686,7 @@ function renderReports() {
   const over = withEst.filter(j => j.actual > j.originalEstimate).sort((a,b) => pct(b) - pct(a)).slice(0, 5);
   const overHtml = over.length ? `<div class="section-label">Biggest overruns</div><div class="tbl-wrap"><table>
     <thead><tr><th>Reg #</th><th>Original estimate</th><th>Actual</th><th>Over by</th><th></th></tr></thead>
-    <tbody>${over.map(j => `<tr><td><strong><a href="#" onclick="vfOpenFromLink('${vfEsc(j.reg)}');return false" style="color:inherit">${vfEsc(j.reg)}</a></strong></td><td>${j.originalEstimate.toFixed(2)}</td><td>${j.actual.toFixed(2)}</td><td>${(j.actual-j.originalEstimate).toFixed(2)}</td><td><span class="pill red">+${pct(j).toFixed(0)}%</span></td></tr>`).join('')}</tbody></table></div>` : '';
+    <tbody>${over.map(j => `<tr><td><strong><a href="#" onclick="vfOpenFromLink('${jsReg(j.reg)}');return false" style="color:inherit">${vfEsc(j.reg)}</a></strong></td><td>${j.originalEstimate.toFixed(2)}</td><td>${j.actual.toFixed(2)}</td><td>${(j.actual-j.originalEstimate).toFixed(2)}</td><td><span class="pill red">+${pct(j).toFixed(0)}%</span></td></tr>`).join('')}</tbody></table></div>` : '';
 
   const categoryTotals = {};
   entries.forEach(e => { categoryTotals[e.category] = (categoryTotals[e.category]||0) + e.amount; });
@@ -699,7 +707,7 @@ function renderReports() {
       const pillClass = j.status === 'Pending Approval' ? 'orange' : (j.status === 'Within Budget' ? 'green' : 'grey');
       const v = j.originalEstimate ? Math.round((j.actual - j.originalEstimate) * 100) / 100 : null;
       return `<tr>
-        <td><strong><a href="#" onclick="vfOpenFromLink('${vfEsc(j.reg)}');return false" style="color:inherit">${vfEsc(j.reg)}</a></strong></td>
+        <td><strong><a href="#" onclick="vfOpenFromLink('${jsReg(j.reg)}');return false" style="color:inherit">${vfEsc(j.reg)}</a></strong></td>
         <td>${j.originalEstimate ? j.originalEstimate.toFixed(2) : '—'}${j.revisions > 0 && j.estimate !== j.originalEstimate ? `<div style="font-size:10px;color:var(--orange)">revised to ${j.estimate.toFixed(2)}</div>` : ''}</td>
         <td>${j.actual.toFixed(2)}</td>
         <td>${v === null ? '—' : (v>0?'+':'')+v.toFixed(2)}</td>
@@ -723,7 +731,7 @@ function ensureSheetUrl() {
 
 async function loadAlertConfig() {
   try {
-    const res  = await fetch(`${DASH_URL}?action=finance_alert_config&pin=${FIN_PIN}`);
+    const res  = await secFetch(`${DASH_URL}?action=finance_alert_config&pin=${FIN_PIN}`);
     const json = await res.json();
     if (json.ok) ALERT_CONFIG = json.data;
   } catch(e) { /* alert banner just won't render a WA link if this fails */ }
@@ -760,7 +768,7 @@ async function submitEstimate() {
   document.getElementById('estAlert') && (document.getElementById('estAlert').innerHTML = '');
   try {
     const url = `${SHEET_URL}?action=set_estimate&reg=${encodeURIComponent(reg)}&estimate=${encodeURIComponent(amount)}&name=${encodeURIComponent(FINANCE_PERSON.name)}&pin=${FINANCE_PERSON.pin}`;
-    const res  = await fetch(url);
+    const res  = await secFetch(url);
     const json = await res.json();
     if (json.ok) {
       statusEl.className='form-status ok'; statusEl.textContent = `✓ Estimate set for ${json.reg}`;
@@ -787,7 +795,7 @@ async function submitCostEntry() {
   document.getElementById('ceAlert') && (document.getElementById('ceAlert').innerHTML = '');
   try {
     const url = `${SHEET_URL}?action=log_cost_entry&reg=${encodeURIComponent(reg)}&category=${encodeURIComponent(category)}&description=${encodeURIComponent(description)}&amount=${encodeURIComponent(amount)}&name=${encodeURIComponent(FINANCE_PERSON.name)}&pin=${FINANCE_PERSON.pin}`;
-    const res  = await fetch(url);
+    const res  = await secFetch(url);
     const json = await res.json();
     if (json.ok) {
       statusEl.className='form-status ok'; statusEl.textContent = `✓ Cost entry logged for ${json.reg}`;
@@ -814,7 +822,7 @@ let _billingFilter = 'all';
 async function loadBilling() {
   const el = document.getElementById('billingSummary');
   try {
-    const res  = await fetch(`${DASH_URL}?action=finance_billing&name=${encodeURIComponent(FINANCE_PERSON.name)}&pin=${FINANCE_PERSON.pin}`);
+    const res  = await secFetch(`${DASH_URL}?action=finance_billing&name=${encodeURIComponent(FINANCE_PERSON.name)}&pin=${FINANCE_PERSON.pin}`);
     const json = await res.json();
     if (!json.ok) { el.innerHTML = `<div class="empty"><p>${json.error||'Could not load billing data'}</p></div>`; return; }
     _billing = json.data;
@@ -951,7 +959,7 @@ async function submitInvoice() {
   statusEl.className='form-status'; statusEl.textContent='Saving...';
   try {
     const url = `${SHEET_URL}?action=set_invoice&reg=${encodeURIComponent(reg)}&amount=${encodeURIComponent(amount)}&ref=${encodeURIComponent(ref)}&name=${encodeURIComponent(FINANCE_PERSON.name)}&pin=${FINANCE_PERSON.pin}`;
-    const res  = await fetch(url);
+    const res  = await secFetch(url);
     const json = await res.json();
     if (json.ok) {
       statusEl.className='form-status ok';
@@ -973,7 +981,7 @@ async function submitPayment() {
   statusEl.className='form-status'; statusEl.textContent='Saving...';
   try {
     const url = `${SHEET_URL}?action=log_payment&reg=${encodeURIComponent(reg)}&amount=${encodeURIComponent(amount)}&method=${encodeURIComponent(method)}&reference=${encodeURIComponent(reference)}&name=${encodeURIComponent(FINANCE_PERSON.name)}&pin=${FINANCE_PERSON.pin}`;
-    const res  = await fetch(url);
+    const res  = await secFetch(url);
     const json = await res.json();
     if (json.ok) {
       statusEl.className='form-status ok';
@@ -991,6 +999,7 @@ async function submitPayment() {
 // shows the position on that day: estimate (the ORIGINAL one) vs actual cost, then
 // invoice vs receipts and profit. Pure display — nothing here writes anything.
 const VF_WITHIN_PCT = 10; // "close enough" band for estimating accuracy, in %
+function jsReg(v) { return String(v == null ? '' : v).replace(/[^A-Za-z0-9 _.\/-]/g, ''); }
 function vfEsc(v) { return (v == null ? '' : String(v)).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function vfMoney(v) { const n = Math.round((v || 0) * 100) / 100; return (n < 0 ? '-' : '') + Math.abs(n).toFixed(2); }
 function vfCalc(d, asAt) {
@@ -1071,10 +1080,10 @@ async function vfSuggest() {
   const q = document.getElementById('vfQuery').value.trim(), box = document.getElementById('vfSuggest');
   if (q.length < 2 || !FINANCE_PERSON) { box.style.display = 'none'; return; }
   try {
-    const res = await fetch(`${DASH_URL}?action=finance_vehicle_search&q=${encodeURIComponent(q)}${vfCreds()}`);
+    const res = await secFetch(`${DASH_URL}?action=finance_vehicle_search&q=${encodeURIComponent(q)}${vfCreds()}`);
     const j = await res.json();
     if (!j.ok || !j.data.length) { box.innerHTML = '<div style="padding:10px;font-size:12px;color:var(--text3)">No match</div>'; box.style.display = 'block'; return; }
-    box.innerHTML = j.data.map(x => `<div style="padding:9px 12px;cursor:pointer;border-bottom:1px solid var(--border);font-size:13px" onclick="vfOpen('${vfEsc(x.reg)}')"><strong>${vfEsc(x.reg)}</strong> <span style="color:var(--text2)">${vfEsc(x.ownerName||'')}</span></div>`).join('');
+    box.innerHTML = j.data.map(x => `<div style="padding:9px 12px;cursor:pointer;border-bottom:1px solid var(--border);font-size:13px" onclick="vfOpen('${jsReg(x.reg)}')"><strong>${vfEsc(x.reg)}</strong> <span style="color:var(--text2)">${vfEsc(x.ownerName||'')}</span></div>`).join('');
     box.style.display = 'block';
   } catch (e) { box.style.display = 'none'; }
 }
@@ -1086,7 +1095,7 @@ async function vfOpen(reg) {
   const el = document.getElementById('vfResult');
   el.innerHTML = '<div class="loading"><div class="spinner"></div>Loading...</div>';
   try {
-    const res = await fetch(`${DASH_URL}?action=finance_vehicle&reg=${encodeURIComponent(reg)}${vfCreds()}`);
+    const res = await secFetch(`${DASH_URL}?action=finance_vehicle&reg=${encodeURIComponent(reg)}${vfCreds()}`);
     const j = await res.json();
     if (!j.ok) { el.innerHTML = `<div class="empty"><p>${vfEsc(j.error || 'Could not load this vehicle')}</p></div>`; return; }
     _vf = j.data; vfRender();

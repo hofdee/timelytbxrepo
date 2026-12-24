@@ -30,7 +30,7 @@ function getConfig() {
     'Foreman Names','Form Access Token','Finance PIN','Budget Threshold %',
     'Senior Management WhatsApp','HR PIN','Ops WhatsApp Group Link',
     'Currency Symbol','Country Dialing Code','Work Day Start','Work Day End',
-    'Working Days','Senior Chargehand Role'
+    'Working Days','Senior Chargehand Role','Allow PIN In URL'
   ];
 
   data.forEach(row => {
@@ -291,35 +291,104 @@ function setupGarageConfig() {
 }
 
 // ── CORS helper ──────────────────────────────────────────────────────
+// Sheet text is data, never markup: angle brackets become full-width look-alikes on the way out, so
+// nothing stored in the sheet can ever open an HTML tag in a page (also covers text stored before this fix).
+function neutralise_(v) {
+  if (typeof v === 'string') return v.indexOf('<') < 0 && v.indexOf('>') < 0 ? v : v.replace(/</g, '\uFF1C').replace(/>/g, '\uFF1E');
+  if (Array.isArray(v)) return v.map(neutralise_);
+  if (v && typeof v === 'object' && !(v instanceof Date)) { const o = {}; Object.keys(v).forEach(k => { o[k] = neutralise_(v[k]); }); return o; }
+  return v;
+}
 function corsResponse(data) {
   return ContentService
-    .createTextOutput(JSON.stringify(data))
+    .createTextOutput(JSON.stringify(neutralise_(data)))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+// ── Brute-force protection ───────────────────────────────────────────
+// Every PIN / token check goes through a "gate". After too many wrong tries the gate stays shut for
+// 15 minutes (even for the right PIN), so a PIN can't be guessed by script. Counters live in the script
+// cache. Trade-off: someone hammering a PIN can lock the real user out for 15 minutes; run clearPinLocks()
+// from the Apps Script editor to reopen at once.
+const GATE_RULES_ = { dash: 5, fin: 5, hr: 5, person: 5, staff: 5, token: 30 };   // wrong tries allowed per window
+const GATE_WINDOW_S_ = 900;
+function gateKey_(kind, who) { return 'ttw_gate_' + sha256Hex_(kind + '|' + (who || '')).slice(0, 40); }
+function gateRead_(key) { try { const v = CacheService.getScriptCache().get(key); return v ? JSON.parse(v) : { n: 0, first: 0, until: 0 }; } catch (e) { return { n: 0, first: 0, until: 0 }; } }
+function gateCheck_(kind, who) {
+  const g = gateRead_(gateKey_(kind, who)), now = Date.now();
+  if (g.until && g.until > now) {
+    const e = new Error('Too many wrong attempts. Try again in ' + Math.max(1, Math.ceil((g.until - now) / 60000)) + ' minute(s).');
+    e.ttwLocked = true; throw e;
+  }
+}
+function gateFail_(kind, who) {
+  const key = gateKey_(kind, who), cache = CacheService.getScriptCache(), now = Date.now();
+  let lock = null, have = false; try { lock = LockService.getScriptLock(); have = lock.tryLock(3000); } catch (e) {}
+  try {
+    let g = gateRead_(key);
+    if (!g.first || now - g.first > GATE_WINDOW_S_ * 1000) g = { n: 0, first: now, until: 0 };
+    g.n++;
+    let ttl = Math.max(60, Math.ceil(GATE_WINDOW_S_ - (now - g.first) / 1000));
+    if (g.n >= (GATE_RULES_[kind] || 5)) { g.until = now + GATE_WINDOW_S_ * 1000; ttl = GATE_WINDOW_S_; Logger.log('SECURITY: ' + kind + ' gate locked for 15 min after ' + g.n + ' failures'); }
+    cache.put(key, JSON.stringify(g), Math.min(ttl, 21600));
+  } finally { if (have) lock.releaseLock(); }
+}
+function gateOpen_(kind, who, ok) { gateCheck_(kind, who); if (!ok) gateFail_(kind, who); return ok; }
+function clearPinLocks() {   // run from the editor if a real user got locked out
+  const c = CacheService.getScriptCache(); const keys = [];
+  ['dash', 'fin', 'hr', 'token'].forEach(k => keys.push(gateKey_(k, '')));
+  getStaffList(getSheet()).forEach(st => { keys.push(gateKey_('staff', st.name)); keys.push(gateKey_('person', st.name)); });
+  c.removeAll(keys); Logger.log('PIN locks cleared');
 }
 
 // ── PIN verification ─────────────────────────────────────────────────
 function verifyPin(pin) {
   const cfg = getConfig();
-  return (cfg['Dashboard PIN']||'1234') === (pin||'').toString().trim();
+  return gateOpen_('dash', '', (cfg['Dashboard PIN']||'1234') === (pin||'').toString().trim());
 }
 
 function verifyFinancePin(pin) {
   const cfg = getConfig();
-  return !!cfg['Finance PIN'] && cfg['Finance PIN'] === (pin||'').toString().trim();
+  return gateOpen_('fin', '', !!cfg['Finance PIN'] && cfg['Finance PIN'] === (pin||'').toString().trim());
 }
 
 function verifyHrPin(pin) {
   const cfg = getConfig();
-  return !!cfg['HR PIN'] && cfg['HR PIN'] === (pin||'').toString().trim();
+  return gateOpen_('hr', '', !!cfg['HR PIN'] && cfg['HR PIN'] === (pin||'').toString().trim());
+}
+
+// Settings still on the factory defaults (the repo is public, so these are known to everyone)
+function securityWarnings_() {
+  const cfg = getConfig(), w = [];
+  const dflt = (v, list) => !v || list.indexOf(v.toString().trim()) >= 0;
+  if (dflt(cfg['Dashboard PIN'], ['1234'])) w.push('Dashboard PIN is still the default (1234)');
+  if (dflt(cfg['Finance PIN'], ['5678'])) w.push('Finance PIN is still the default (5678)');
+  if (dflt(cfg['HR PIN'], ['9012'])) w.push('HR PIN is still the default (9012)');
+  if (dflt(cfg['Form Access Token'], ['TTW2024', 'CHANGE-ME-123'])) w.push('Form Access Token is still the default');
+  return w;
 }
 
 // ═══════════════════════════════════════════════════════════════════════
 // MAIN GET HANDLER
 // ═══════════════════════════════════════════════════════════════════════
-function doGet(e) {
+function doGet(e) { return handleRequest_((e && e.parameter) || {}, false); }
+
+// POST carries the same requests with the PIN/token in the body (not in the web address, so it never lands
+// in browser history or server logs). Body: JSON text, e.g. {"action":"verify","pin":"1234"}.
+function doPost(e) {
+  let params = {};
+  try { params = JSON.parse((e && e.postData && e.postData.contents) || '{}') || {}; } catch (err) { return corsResponse({ ok: false, error: 'Bad request' }); }
+  Object.keys(params).forEach(k => { if (params[k] !== null && typeof params[k] === 'object') params[k] = JSON.stringify(params[k]); else if (params[k] !== undefined && typeof params[k] !== 'string') params[k] = String(params[k]); });
+  return handleRequest_(params, true);
+}
+
+function handleRequest_(params, viaPost) {
   try {
-    const params = e.parameter || {};
     const action = params.action || 'verify';
+    // PINs/tokens in the web address are tolerated during the move to POST; set Config "Allow PIN In URL" = no to refuse them
+    if (!viaPost && (params.pin || params.token) && ((getConfig()['Allow PIN In URL'] || 'yes').toString().trim().toLowerCase() === 'no')) {
+      return corsResponse({ ok: false, error: 'Update the app: PINs in the web address are switched off. Reload the page.' });
+    }
     const pin    = params.pin   || '';
 
     // Garage-wide settings + workflow (non-sensitive, no PIN) — the front-ends
@@ -332,7 +401,7 @@ function doGet(e) {
 
     // PIN verification
     if (action === 'verify') {
-      return corsResponse({ ok: verifyPin(pin), action: 'verify' });
+      { const okp = verifyPin(pin); return corsResponse({ ok: okp, action: 'verify', warnings: okp ? securityWarnings_() : [] }); }
     }
 
     // Finance interface — general screen unlock, separate from Dashboard PIN
@@ -548,7 +617,9 @@ function doGet(e) {
       const pin  = params.pin  || '';
       const ss   = getSheet();
       const staff = getStaffList(ss);
+      gateCheck_('staff', name);
       const person = staff.find(s => s.name === name && s.pin === pin);
+      if (!person) gateFail_('staff', name);
       return corsResponse({ ok: !!person, name: person?.name||'', role: person?.role||'' });
     }
 
@@ -579,6 +650,7 @@ function doGet(e) {
       default:             return corsResponse({ ok:false, error: 'Unknown action' });
     }
   } catch(err) {
+    if (err && err.ttwLocked) return corsResponse({ ok:false, error: err.message, locked: true });
     return corsResponse({ ok:false, error: err.toString() });
   }
 }
@@ -593,7 +665,7 @@ function getFormToken() {
 }
 
 function verifyFormToken(token) {
-  return token && token.trim() === getFormToken();
+  return !!token && gateOpen_('token', '', token.toString().trim() === getFormToken());
 }
 
 // ── Offline sign-off helpers (identical copy lives in the write script) ──
@@ -711,7 +783,9 @@ function financeCan(permData, action, role) {
 // Looks up a Finance Personnel by name + PIN. Returns {name, role} or null.
 function verifyFinancePerson(ss, name, pin) {
   const personnel = getFinancePersonnel(ss);
+  gateCheck_('person', name);
   const person = personnel.find(p => p.name === name && p.pin === pin);
+  if (!person) gateFail_('person', name);
   return person ? { name: person.name, role: person.role } : null;
 }
 

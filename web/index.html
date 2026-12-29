@@ -84,6 +84,8 @@ to{opacity:.4}
 .car-expand-icon{transition:transform .2s;font-size:12px}
 .car-card-body{padding:14px 14px;display:flex;flex-direction:column;gap:12px}
 .car-card-body.collapsed{display:none}
+.chip{border:1px solid #dadce0;background:#f8f9fa;color:#3c4043;border-radius:14px;padding:4px 11px;font-size:12px;cursor:pointer}
+.chip.on{background:#e8f0fe;border-color:#1a73e8;color:#1a73e8;font-weight:500}
 .car-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .car-field{display:flex;flex-direction:column;gap:5px}
 .car-field.full{grid-column:1/-1}
@@ -320,6 +322,11 @@ body:not(.role-reception) .rec-only { display:none !important; }
       <button onclick="syncNow()" id="syncBtn" class="ws-only" style="display:flex;align-items:center;gap:5px;padding:8px 12px;background:#e8f0fe;border:1px solid #c5d4f5;border-radius:6px;color:#1a73e8;font-size:12px;font-weight:500;cursor:pointer;white-space:nowrap">
         <svg width="13" height="13" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.5"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 11-2.12-9.36L23 10"/></svg>Sync
       </button>
+    </div>
+    <div id="carChips" style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
+      <button class="chip on" data-chip="" onclick="setChip('')">All</button>
+      <button class="chip" data-chip="hold" onclick="setChip('hold')">⏸ On hold</button>
+      <button class="chip" data-chip="rework" onclick="setChip('rework')">Rework</button>
     </div>
     <div id="lastSyncedBar" class="ws-only" style="font-size:10px;color:#9aa0a6;margin-top:5px;display:none">
       <span id="lastSyncedText"></span> · Auto-syncs every 10 min
@@ -701,7 +708,7 @@ async function fetchGarageConfig() {
   } catch(e) { /* offline — keep cached config */ }
 }
 
-let cars = [], cid = 0, carFilter = '';
+let cars = [], cid = 0, carFilter = '', carChip = '', openCarId = null;
 let attendance = {}; // { staffName: true/false } — only meaningful when compliment = 'Partial'
 applyGarageConfig(loadGarageCfg());
 
@@ -1022,6 +1029,7 @@ function commitAddCar(jtId) {
     collapsed: false,
     prevVisits,
   });
+  openCarId = id;
 
   // Rework: send WA to responsible chargehands + internal ops
   if (isRework) {
@@ -1291,7 +1299,7 @@ async function validatePin() {
       }
       c.signoffs[c.currentStageId][role] = so;
       logEvent(c, `Sign-off: ${role} — signed by ${name}${result.mode === 'offline' ? ' (offline)' : ''}`);
-      saveState(); renderCars(); closePinModal();
+      saveState(); refreshCar(c.id); closePinModal();
       showToast(result.mode === 'offline'
         ? '✓ ' + role + ' signed off by ' + name + ' — offline, will be verified when synced'
         : '✓ ' + role + ' signed off by ' + name);
@@ -1328,7 +1336,7 @@ function allSigned(c) {
 function dismissResolvedWA(id) {
   const c = cars.find(c => c.id === id); if (!c) return;
   c._showResolvedWA = false;
-  renderCars(); saveState();
+  refreshCar(id); saveState();
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -1421,27 +1429,79 @@ function showReworkAlerts(carId) {
 // ═══════════════════════════════════════════════════════════════════════
 // RENDER CARS
 // ═══════════════════════════════════════════════════════════════════════
+// Only one car is expanded at a time (the rest are a light one-line row), so 40 cars stay fast on a phone.
+function visibleCars() {
+  return cars.filter(c => (!carFilter || matchesCar(c, carFilter)) && (!carChip || (carChip === 'hold' ? c.onHold : c.isRework)));
+}
+// Keep the cursor where it was when part of the list is redrawn
+function withFocus(fn) {
+  const a = document.activeElement, host = document.getElementById('carList');
+  let key = null;
+  if (a && host && a !== document.body && host.contains(a)) {
+    const card = a.closest('.car-card');
+    if (card) { const els = [...card.querySelectorAll('input,select,textarea')], idx = els.indexOf(a);
+      if (idx >= 0) key = { card: card.id, idx, s: a.selectionStart, e: a.selectionEnd }; }
+  }
+  fn();
+  if (key) {
+    const card = document.getElementById(key.card), el = card && card.querySelectorAll('input,select,textarea')[key.idx];
+    if (el) { try { el.focus({ preventScroll: true }); if (key.s != null) el.setSelectionRange(key.s, key.e); } catch (e) {} }
+  }
+}
+function carAgeText(c) {
+  const f = (c.statusLog || [])[0]; if (!f || !f.day || !f.time) return '';
+  const t = new Date(f.day + 'T' + f.time + ':00').getTime(); if (!isFinite(t)) return '';
+  const m = Math.max(0, Math.round((Date.now() - t) / 60000)), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60);
+  return d ? d + 'd ' + h + 'h' : h ? h + 'h ' + (m % 60) + 'm' : m + 'm';
+}
+function updateFilterInfo() {
+  const info = document.getElementById('filterInfo'); if (!info) return;
+  const n = visibleCars().length;
+  if (carFilter || carChip) { info.textContent = 'Showing ' + n + ' of ' + cars.length + ' vehicles'; info.style.display = 'block'; }
+  else info.style.display = 'none';
+  const hold = cars.filter(c => c.onHold).length, rw = cars.filter(c => c.isRework).length;
+  const set = (k, txt) => { const b = document.querySelector('#carChips [data-chip="' + k + '"]'); if (b) { b.textContent = txt; b.classList.toggle('on', carChip === k); } };
+  set('', 'All (' + cars.length + ')'); set('hold', '⏸ On hold (' + hold + ')'); set('rework', 'Rework (' + rw + ')');
+}
+function setChip(k) { carChip = (carChip === k ? '' : k); renderCars(); }
+
 function renderCars() {
   const el = document.getElementById('carList');
   document.getElementById('carCount').textContent = cars.length;
+  // never more than one expanded card
+  const open = cars.filter(c => !c.collapsed);
+  if (open.length) {
+    const keep = open.find(c => c.id === openCarId) || open[open.length - 1];
+    open.forEach(c => { if (c !== keep) c.collapsed = true; }); openCarId = keep.id;
+  }
+  updateFilterInfo();
   if (!cars.length) {
     el.innerHTML = '<div style="text-align:center;padding:28px;color:#9aa0a6;font-size:13px">🚗 No vehicles yet — tap "Add vehicle" to start.</div>';
     return;
   }
-  const filtered = carFilter ? cars.filter(c => matchesCar(c, carFilter)) : cars;
+  const filtered = visibleCars();
   if (!filtered.length) {
     el.innerHTML = '<div style="text-align:center;padding:20px;color:#9aa0a6;font-size:13px">No vehicles match your search.</div>';
     return;
   }
-  el.innerHTML = filtered.map((c, i) => renderCarCard(c, i)).join('');
+  withFocus(() => { el.innerHTML = filtered.map((c, i) => renderCarCard(c, i)).join(''); });
+}
+
+// Redraw just one car (keeps scroll position and the cursor, and costs a fraction of a full redraw)
+function refreshCar(id) {
+  const c = cars.find(x => x.id === id), el = document.getElementById('cc' + id);
+  if (!c || !el) { renderCars(); return; }
+  const i = visibleCars().indexOf(c); if (i < 0) { renderCars(); return; }
+  withFocus(() => { const t = document.createElement('div'); t.innerHTML = renderCarCard(c, i).trim(); el.replaceWith(t.firstElementChild); });
 }
 
 function renderCarCard(c, i) {
   const stage = currentStage(c);
-  const prevHtml = renderPrevVisits(c);
-  const pipelineHtml = renderPipeline(c);
-  const stageDetailHtml = renderStageDetail(c);
-  const logHtml = renderStatusLog(c);
+  const full = !c.collapsed;
+  const prevHtml = full ? renderPrevVisits(c) : '';
+  const pipelineHtml = full ? renderPipeline(c) : '';
+  const stageDetailHtml = full ? renderStageDetail(c) : '';
+  const logHtml = full ? renderStatusLog(c) : '';
   return `
   <div class="car-card" id="cc${c.id}">
     <div class="car-card-header">
@@ -1460,9 +1520,9 @@ function renderCarCard(c, i) {
     </div>
     <button class="car-body-toggle" onclick="toggleCarBody(${c.id})">
       <span class="car-expand-icon" style="transform:${c.collapsed?'rotate(-90deg)':'rotate(0)'}">▾</span>
-      <span>${c.collapsed ? 'Show details' : 'Hide details'} — ${stage.label}${c.ownerName ? ' · ' + c.ownerName : ''}</span>
+      <span>${c.collapsed ? 'Show details' : 'Hide details'} — ${stage.label}${c.ownerName ? ' · ' + escAttr(c.ownerName) : ''}${carAgeText(c) ? ' · ⏱ ' + carAgeText(c) : ''}</span>
     </button>
-    <div class="car-card-body${c.collapsed ? ' collapsed' : ''}" id="carBody${c.id}">
+    ${c.collapsed ? '' : `<div class="car-card-body" id="carBody${c.id}">
       ${prevHtml}
       <div class="car-row">
         <div class="car-field"><div class="car-label">Reg # (locked)</div><input class="car-input" type="text" value="${c.reg}" readonly style="color:var(--text2)"></div>
@@ -1483,7 +1543,7 @@ function renderCarCard(c, i) {
       ${pipelineHtml}
       ${stageDetailHtml}
       ${logHtml}
-    </div>
+    </div>`}
   </div>`;
 }
 
@@ -1685,7 +1745,7 @@ function renderEmailButton(c, templateKey) {
   const label = sent ? '\u2713 Emailed ' + sent + ' \u2014 send again' : 'Email customer \u2014 ' + escAttr(c.ownerEmail);
   return `<button class="wa-btn" id="mailbtn_${c.id}_${k.replace(/[^a-z0-9]/gi,'_')}" style="background:${sent ? '#5f6368' : '#1a73e8'}" onclick="emailCustomer(${c.id},'${templateKey}')">${mailSVG} ${label}</button>`;
 }
-function emailFieldDone(id) { renderCars(); }
+function emailFieldDone(id) { refreshCar(id); }
 async function emailCustomer(id, templateKey) {
   const c = cars.find(x => x.id === id); if (!c) return;
   const url = localStorage.getItem('ttw_sheetUrl');
@@ -1711,7 +1771,7 @@ async function emailCustomer(id, templateKey) {
       c.emailsSent[k] = j.at || now8().slice(0, 5);
       logEvent(c, 'Customer emailed (' + (kind === 'stage' ? 'stage update' : kind === 'hold' ? 'on hold' : 'work resumed') + ')');
       showToast(j.duplicate ? 'Already emailed today at ' + j.at : '\u2713 Email sent to ' + c.ownerEmail);
-      debounceSave(); renderCars();
+      debounceSave(); refreshCar(c.id);
     } else if (j && j.status === 'busy') { showToast('Server busy — try again in a moment'); }
     else showToast((j && j.message) || 'Could not send the email');
   } catch (e) {
@@ -1800,8 +1860,14 @@ function removeCar(id) {
 
 function toggleCarBody(id) {
   const c = cars.find(c => c.id === id); if (!c) return;
-  c.collapsed = !c.collapsed;
-  renderCars();
+  const el0 = document.getElementById('cc' + id), before = el0 ? el0.getBoundingClientRect().top : 0;
+  if (c.collapsed) {
+    cars.forEach(o => { if (o !== c && !o.collapsed) { o.collapsed = true; refreshCar(o.id); } });
+    c.collapsed = false; openCarId = id;
+  } else { c.collapsed = true; if (openCarId === id) openCarId = null; }
+  refreshCar(id);
+  const el1 = document.getElementById('cc' + id);
+  if (el1) { const d = el1.getBoundingClientRect().top - before; if (Math.abs(d) > 1) window.scrollBy(0, d); }
 }
 
 function advanceStage(id) {
@@ -1815,7 +1881,7 @@ function advanceStage(id) {
   c.custodian = (c.stageCustodians || {})[next] || '';
   const nextLabel = currentStage(c).label;
   logEvent(c, `Stage complete: ${prevLabel} → ${nextLabel}`);
-  renderCars(); recalcTotals(); saveState();
+  refreshCar(id); recalcTotals(); saveState();
   showToast('✓ Advanced to ' + nextLabel);
 }
 
@@ -1846,7 +1912,7 @@ function confirmHold(id) {
   c.onHoldLog    = c.onHoldLog || [];
   c.onHoldLog.push({ setAt: now8(), day: document.getElementById('fDate').value, estimate, supplier });
   logEvent(c, `Placed on hold — awaiting spares${supplier ? ' (' + supplier + ')' : ''}${estimate ? ' | Est: ' + estimateStr : ''}`);
-  renderCars(); saveState();
+  refreshCar(id); updateFilterInfo(); saveState();
   showToast('Vehicle placed on hold');
 }
 
@@ -1857,7 +1923,7 @@ function resolveHold(id) {
   if (last) last.resolvedAt = now8();
   logEvent(c, 'On hold resolved — work resumed');
   c._showResolvedWA = true;
-  renderCars(); saveState();
+  refreshCar(id); updateFilterInfo(); saveState();
   showToast('Hold resolved — work resumed');
 }
 
@@ -1908,18 +1974,13 @@ function now8() {
 function filterCars(q) {
   carFilter = q.toLowerCase().trim();
   renderCars();
-  const info = document.getElementById('filterInfo');
-  if (carFilter) {
-    const n = cars.filter(c => matchesCar(c, carFilter)).length;
-    info.textContent = 'Showing ' + n + ' of ' + cars.length + ' vehicles';
-    info.style.display = 'block';
-  } else {
-    info.style.display = 'none';
-  }
 }
 function matchesCar(c, q) {
+  if ((q === 'hold' || q === 'on hold') && c.onHold) return true;
+  if (q === 'rework' && c.isRework) return true;
+  const qn = q.replace(/\s+/g, '');
   return [c.reg, c.ownerName, c.job, c.custodian, currentStage(c).label, c.currentStageId]
-    .some(v => (v||'').toLowerCase().includes(q));
+    .some(v => (v||'').toLowerCase().includes(q) || (v||'').toLowerCase().replace(/\s+/g, '').includes(qn));
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -2713,6 +2774,7 @@ function acceptIncoming(incomingId) {
     prevVisits: getPreviousVisits(r.reg),
     incomingId, handoff: { stage: first, incomingId }
   });
+  openCarId = id;
   const done = _jload(ACCEPTED_KEY, []); done.push(incomingId); _jsave(ACCEPTED_KEY, done.slice(-200));
   const box = _jload(OUTBOX_KEY, []);
   box.push({ kind:'accept', id: incomingId, payload: { action:'incoming_accept', incoming_id: incomingId,

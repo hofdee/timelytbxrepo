@@ -495,18 +495,23 @@ let _busy = 0;
 function busy(d) { _busy = Math.max(0, _busy + d); const el = document.getElementById('topLoad'); if (el) el.style.display = _busy ? 'block' : 'none'; }
 async function api(action, extra='') {
   busy(1);
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 90000);   // never wait forever
   try {
-    const res  = await secFetch(`${DASH_URL}?action=${action}&pin=${DASH_PIN}${extra}`);
+    const res  = await secFetch(`${DASH_URL}?action=${action}&pin=${DASH_PIN}${extra}`, { signal: ctl.signal });
     const json = await res.json();
     if (!json.ok) throw new Error(json.error || 'API error');
     return json.data;
-  } finally { busy(-1); }
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw new Error('The server took too long to answer (over 90 seconds)');
+    throw e;
+  } finally { clearTimeout(timer); busy(-1); }
 }
 
-let _loadingAll = false;
+let _loadingAll = false, _loadingSince = 0;
 async function loadAll(manual) {
-  if (_loadingAll) return;
-  _loadingAll = true;
+  // a manual Refresh may take over a load that has been stuck for over a minute
+  if (_loadingAll && !(manual === true && Date.now() - _loadingSince > 60000)) return;
+  _loadingAll = true; _loadingSince = Date.now();
   try {
     document.getElementById('lastRefresh').textContent = _data ? 'Updating…' : 'Loading…';
     _data = await api('all', manual === true ? '&fresh=1' : '');
@@ -520,6 +525,10 @@ async function loadAll(manual) {
   } catch(e) {
     document.getElementById('lastRefresh').textContent = (_data ? 'Could not update — showing data from earlier · ' : 'Error — ') + e.message;
     console.error('loadAll error:', e);
+    if (!_data) {   // nothing to show yet: replace the endless spinner with the reason and a retry
+      const msg = String(e.message || e).replace(/[<>&]/g, '');
+      ['ovLoading'].forEach(id => { const el = document.getElementById(id); if (el) { el.style.display = 'block'; el.innerHTML = '<div style="padding:30px 10px"><div style="font-size:15px;margin-bottom:6px">⚠ Could not load the dashboard</div><div style="color:var(--text2);font-size:13px;margin-bottom:14px">' + msg + '</div><button class="refresh-btn" style="background:#1a3c5e" onclick="loadAll(true)">Try again</button></div>'; el.classList.remove('loading'); } });
+    }
   } finally { _loadingAll = false; }
 }
 

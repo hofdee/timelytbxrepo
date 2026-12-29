@@ -142,6 +142,10 @@ tr:hover td{background:#fafafa}
 .empty p{font-size:13px}
 /* Loading */
 .loading{text-align:center;padding:48px}
+.loading::after{content:'';display:block;height:150px;margin:18px auto 0;max-width:640px;border-radius:10px;background:linear-gradient(90deg,#eceff1 25%,#f6f8f9 37%,#eceff1 63%);background-size:400% 100%;animation:shimmer 1.4s ease infinite}
+@keyframes shimmer{0%{background-position:100% 50%}100%{background-position:0 50%}}
+#topLoad{position:fixed;top:0;left:0;right:0;height:3px;z-index:99998;background:linear-gradient(90deg,transparent,#4da3ff,transparent);background-size:40% 100%;background-repeat:no-repeat;animation:topslide 1s linear infinite;display:none}
+@keyframes topslide{0%{background-position:-40% 0}100%{background-position:140% 0}}
 .spinner{width:36px;height:36px;border:3px solid var(--border);border-top-color:var(--blue);border-radius:50%;animation:spin .7s linear infinite;margin:0 auto 14px}
 @keyframes spin{to{transform:rotate(360deg)}}
 /* On hold banner */
@@ -190,10 +194,11 @@ tr:hover td{background:#fafafa}
     <div class="tb-right">
       <div class="live-dot" title="Live data"></div>
       <span class="last-refresh" id="lastRefresh">Loading...</span>
-      <button class="refresh-btn" onclick="loadAll()">↻ Refresh</button>
+      <button class="refresh-btn" onclick="loadAll(true)">↻ Refresh</button>
     </div>
   </div>
 
+  <div id="topLoad"></div>
   <div id="secBanner" style="display:none;background:#fdecea;color:#b3261e;border-bottom:1px solid #f5c6c6;padding:10px 18px;font-size:13px"></div>
   <div class="nav">
     <div class="nav-tab active" onclick="sw('overview')">Overview</div>
@@ -478,18 +483,26 @@ async function verifyPin() {
 }
 
 // ── API ──────────────────────────────────────────────────────────────
+let _busy = 0;
+function busy(d) { _busy = Math.max(0, _busy + d); const el = document.getElementById('topLoad'); if (el) el.style.display = _busy ? 'block' : 'none'; }
 async function api(action, extra='') {
-  const res  = await secFetch(`${DASH_URL}?action=${action}&pin=${DASH_PIN}${extra}`);
-  const json = await res.json();
-  if (!json.ok) throw new Error(json.error || 'API error');
-  return json.data;
+  busy(1);
+  try {
+    const res  = await secFetch(`${DASH_URL}?action=${action}&pin=${DASH_PIN}${extra}`);
+    const json = await res.json();
+    if (!json.ok) throw new Error(json.error || 'API error');
+    return json.data;
+  } finally { busy(-1); }
 }
 
-async function loadAll() {
+let _loadingAll = false;
+async function loadAll(manual) {
+  if (_loadingAll) return;
+  _loadingAll = true;
   try {
-    document.getElementById('lastRefresh').textContent = 'Refreshing...';
-    _data = await api('all');
-    const t = new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+    document.getElementById('lastRefresh').textContent = _data ? 'Updating…' : 'Loading…';
+    _data = await api('all', manual === true ? '&fresh=1' : '');
+    const t = new Date(_data?.timestamp || Date.now()).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});   // server's time, so a cached answer isn't passed off as newer
     document.getElementById('lastRefresh').textContent = 'Updated ' + t;
     if (_data?.config?.['Workshop Name']) {
       document.getElementById('tbTitle').textContent = _data.config['Workshop Name'];
@@ -497,9 +510,9 @@ async function loadAll() {
     }
     renderAll();
   } catch(e) {
-    document.getElementById('lastRefresh').textContent = 'Error — ' + e.message;
+    document.getElementById('lastRefresh').textContent = (_data ? 'Could not update — showing data from earlier · ' : 'Error — ') + e.message;
     console.error('loadAll error:', e);
-  }
+  } finally { _loadingAll = false; }
 }
 
 function renderAll() {
@@ -671,7 +684,7 @@ function renderSnapshot() {
         <td>${i+1}</td>
         <td><b>${r.v.reg||'—'}</b>${r.v.isRework?' <span class="pill red">REWORK</span>':''}</td>
         <td>${stageLabel(r.v.currentStage)}${r.v.onHold?' <span class="pill yellow">⏸ On hold</span>':''}</td>
-        <td>${snapFmt(r.total)}</td>
+        <td>${r.v.arrivedClipped ? '≥ ' : ''}${snapFmt(r.total)}</td>
         <td>${snapFmt(r.inStage)}</td>
         <td>${r.held > 0 ? snapFmt(r.held) + (r.v.onHold ? ' (now)' : '') : '—'}</td>
       </tr>`).join('')}</tbody>
@@ -749,7 +762,7 @@ function renderFollowUps() {
     {label:'Total',     value:rows.length,                                  cls:'dark'},
     {label:'Due Today', value:rows.filter(r=>r._status==='due').length,     cls:'yellow'},
     {label:'Overdue',   value:rows.filter(r=>r._status==='overdue').length, cls:'red'},
-    {label:'Sent',      value:rows.filter(r=>r._status==='sent').length,    cls:'green'},
+    {label:'Sent (30 days)', value:rows.filter(r=>r._status==='sent').length, cls:'green'},
   ].map(k=>`<div class="kpi ${k.cls}"><div class="kpi-label">${k.label}</div><div class="kpi-value">${k.value}</div></div>`).join('');
   fuFilter(_fuFilter);
 }
@@ -1168,7 +1181,7 @@ async function cleanDuplicates() {
   try {
     const result = await api('clean_followups');
     showNotif('✓ Removed ' + (result?.removed||0) + ' duplicate entries');
-    await loadAll();
+    await loadAll(true);
   } catch(e) { showNotif('Error: ' + e.message); }
 }
 

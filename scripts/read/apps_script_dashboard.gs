@@ -644,7 +644,7 @@ function handleRequest_(params, viaPost) {
       case 'backlog_export': return corsResponse({ ok:true, data: getBacklogExport_(ss) });
       case 'custodian_performance': return corsResponse({ ok:true, data: getCustodianPerformance(ss) });
       case 'attendance':   return corsResponse({ ok:true, data: getAttendanceData(ss) });
-      case 'all':          return corsResponse({ ok:true, data: getAllData(ss) });
+      case 'all':          return corsResponse({ ok:true, data: getAllData(ss, params.fresh === '1') });
       case 'mark_sent':    return corsResponse({ ok:true, data: markSurveySent(ss, params.reg||'') });
       case 'clean_followups': return corsResponse({ ok:true, data: cleanFollowUpDuplicates(ss) });
       default:             return corsResponse({ ok:false, error: 'Unknown action' });
@@ -858,11 +858,56 @@ function loadGarageGlobals_() {
   return g;
 }
 
-function getPipelineData(ss) {
+// ── Reading only what's needed ─────────────────────────────────────────
+// Stage Transitions grows every day, so reading the whole sheet gets slower forever. Rows are appended in
+// date order (a re-sent day is deleted and re-appended at the end), so the recent rows are at the bottom:
+// read backwards in chunks and stop once a whole chunk is older than the window. Returns the same shape as
+// getDataRange().getValues() (header rows first) so existing code that does data.slice(2) is unchanged.
+const ST_WINDOW_DAYS_ = 45;
+function stRowDay_(r) { const v = r[11] || r[1]; return v instanceof Date ? fmtDate(v) : (v || '').toString().substring(0, 10); }
+function readStageRows_(ss, days) {
+  const ws = ss.getSheetByName('Stage Transitions');
+  if (!ws) return null;
+  const last = ws.getLastRow(), cols = ws.getLastColumn();
+  if (last <= 2 || !cols) return ws.getDataRange().getValues();
+  const cut = new Date(); cut.setDate(cut.getDate() - (days || ST_WINDOW_DAYS_));
+  const cutStr = Utilities.formatDate(cut, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  const head = ws.getRange(1, 1, 2, cols).getValues();
+  let end = last, out = [];
+  const CHUNK = 1500;
+  while (end > 2) {
+    const start = Math.max(3, end - CHUNK + 1);
+    const rows = ws.getRange(start, 1, end - start + 1, cols).getValues();
+    out = rows.concat(out);
+    if (!rows.some(r => stRowDay_(r) >= cutStr)) break;      // this whole chunk is older than the window
+    end = start - 1;
+  }
+  return head.concat(out);
+}
+
+// CacheService holds ~100 KB per key, so a big answer is stored in pieces
+function bigCachePut_(key, text, ttl) {
+  const c = CacheService.getScriptCache(), SZ = 30000, n = Math.ceil(text.length / SZ), all = {};
+  if (n > 40) return;                                            // too big to be worth caching
+  for (let i = 0; i < n; i++) all[key + ':' + i] = text.substr(i * SZ, SZ);
+  all[key + ':n'] = String(n);
+  try { c.putAll(all, ttl); } catch (e) {}
+}
+function bigCacheGet_(key) {
+  try {
+    const c = CacheService.getScriptCache(), n = parseInt(c.get(key + ':n') || '0', 10);
+    if (!n) return null;
+    const keys = []; for (let i = 0; i < n; i++) keys.push(key + ':' + i);
+    const got = c.getAll(keys); let out = '';
+    for (let i = 0; i < n; i++) { const part = got[key + ':' + i]; if (part == null) return null; out += part; }
+    return out;
+  } catch (e) { return null; }
+}
+
+function getPipelineData(ss, rows) {
   // All vehicles currently in the workshop (from Stage Transitions)
-  const stWs = ss.getSheetByName('Stage Transitions');
-  if (!stWs) return [];
-  const data = stWs.getDataRange().getValues();
+  const data = rows || readStageRows_(ss);
+  if (!data) return [];
   const hdrs = data[0];
 
   // Get unique vehicles from today + recent days (last 7 days)
@@ -948,6 +993,7 @@ function getPipelineData(ss) {
     if (cut >= 0) list = list.slice(cut + 1);
     if (!list.length) return;
     v.arrivedAt = list[0].ts;
+    { const w = new Date(); w.setDate(w.getDate() - ST_WINDOW_DAYS_ + 2); v.arrivedClipped = list[0].ts.substring(0, 10) <= Utilities.formatDate(w, tzP, 'yyyy-MM-dd'); }   // history may start before the window
     v.stageSince = list[0].ts;
     let holdStart = '', heldMins = 0;
     const toMs = ts => new Date(ts.replace(' ', 'T') + ':00').getTime();
@@ -1041,6 +1087,8 @@ function getFollowUpsData(ss) {
   const fuWs = ss.getSheetByName('Follow-ups');
   if (!fuWs) return [];
   const today = new Date().toISOString().split('T')[0];
+  const sentCutoff = new Date(Date.now() - 30 * 864e5).toISOString().split('T')[0];
+  const staleCutoff = new Date(Date.now() - 90 * 864e5).toISOString().split('T')[0];
   const data  = fuWs.getDataRange().getValues();
   const hdrs  = data[1]; // row0=title, row1=headers
   return data.slice(2)
@@ -1059,7 +1107,10 @@ function getFollowUpsData(ss) {
       const sent = (row['Survey Sent']||'').toString().toLowerCase() === 'yes';
       row._status = sent ? 'sent' : dueStr === today ? 'due' : dueStr < today ? 'overdue' : 'upcoming';
       return row;
-    });
+    })
+    // Sent surveys drop off the dashboard after 30 days, and unsent ones more than 90 days overdue (they stay in
+    // the sheet), so this answer doesn't grow forever.
+    .filter(row => row._status === 'sent' ? (row['Collection Date'] || '9999') >= sentCutoff : (row['Survey Due Date'] || '9999') >= staleCutoff);
 }
 
 function getVehicleHistory(ss, reg) {
@@ -1274,10 +1325,9 @@ function getReworkAttributions_(ss, jobRecords) {
 
 // Offline sign-offs whose proof failed the server check (last 7 days).
 // Stage Transitions column V = Verification status.
-function getUnverifiedSignoffs(ss) {
-  const ws = ss.getSheetByName('Stage Transitions');
-  if (!ws) return [];
-  const data = ws.getDataRange().getValues();
+function getUnverifiedSignoffs(ss, rows) {
+  const data = rows || readStageRows_(ss);
+  if (!data) return [];
   const cutoff = new Date(); cutoff.setDate(cutoff.getDate() - 7); cutoff.setHours(0,0,0,0);
   const seen = {}, out = [];
   data.slice(1).forEach(r => {
@@ -1609,27 +1659,30 @@ function getBillingData(ss) {
   return { jobs, payments, costs, rework };
 }
 
-function getAllData(ss) {
-  return {
+function getAllData(ss, fresh) {
+  // The same answer is reused for 60 s (managers opening the dashboard together, 5-minute auto-refresh);
+  // the Refresh button passes fresh=1 to skip it. PIN was already checked before we get here.
+  const KEY = 'ttw_all_v1';
+  if (!fresh) {
+    const hit = bigCacheGet_(KEY);
+    if (hit) { try { const d = JSON.parse(hit); d.cached = true; return d; } catch (e) {} }
+  }
+  const rows = readStageRows_(ss);               // one read of the recent Stage Transitions, shared below
+  const out = {
     today:    getTodayData(ss),
-    pipeline: getPipelineData(ss),
+    pipeline: getPipelineData(ss, rows),
     trends:   getTrendsData(ss),
     rework:   getReworkData(ss),
     followups:getFollowUpsData(ss),
     compliment: getTodaysCompliment(ss),
-    unverified: getUnverifiedSignoffs(ss),
+    unverified: getUnverifiedSignoffs(ss, rows),
     config:   getSafeConfig(),
     timestamp: new Date().toISOString()
   };
+  try { bigCachePut_(KEY, JSON.stringify(out), 60); } catch (e) {}
+  return out;
 }
 
-
-// ═══════════════════════════════════════════════════════════════════════
-// OPEN CARS — rebuild unfinished cars from Vehicle History + Stage Transitions
-// A car is open when it is not collected, was seen in the last `days` days
-// and has not reached the last stage of its job. Only what the sheets hold can
-// be rebuilt: current stage, sign-offs, custodian/estimate and the event log.
-// ═══════════════════════════════════════════════════════════════════════
 function getOpenCars_(days, meta) {
   meta = meta || {};
   const ss = getSheet();

@@ -35,10 +35,13 @@ function getConfig() {
     'Environment','Test Email','Customer Emails','Reply-To Email','Allow PIN In URL','Enforce Form Token'
   ];
 
+  // Setting names are matched ignoring capitals and stray spaces ("Test email " still counts as "Test Email")
+  const canon = {}; VALID_KEYS.forEach(k => { canon[k.toLowerCase().replace(/\s+/g, ' ')] = k; });
   data.forEach(row => {
-    const key = (row[0]||'').toString().trim();
+    const raw = (row[0]||'').toString().replace(/[\u00A0\u200B]/g, ' ').trim().replace(/\s+/g, ' ').toLowerCase();
+    const key = canon[raw];
     const val = (row[1]||'').toString().trim();
-    if (key && val && VALID_KEYS.includes(key)) cfg[key] = val;
+    if (key && val) cfg[key] = val;
   });
   return cfg;
 }
@@ -2273,7 +2276,7 @@ function sendCustomerEmail_(ss, data) {
   try {
     const sent = sendMail_({ to: to, subject: subject, body: text.replace(/\*/g, ''), htmlBody: emailHtml_(text, wn, reg),
       name: wn, replyTo: (cfg['Reply-To Email'] || '').trim() || undefined });
-    if (sent === false) status = 'Not sent (staging: no Test Email set)';
+    if (sent === false) status = 'Not sent (staging: no Test Email found in this sheet\'s Config)';
   } catch (err) {
     ws.appendRow([stamp, reg, to, kind, stageId, subject, by, 'Failed: ' + emailClean_(err, 120), key]);
     return { status: 'error', message: 'The email could not be sent: ' + emailClean_(err, 120) };
